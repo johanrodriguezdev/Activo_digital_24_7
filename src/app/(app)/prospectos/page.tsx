@@ -1,0 +1,135 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { Target } from "lucide-react";
+import { EmptyState, LinkButton, Notice, PageHeader, ResultCount, Table, TableLink, Td, Th } from "@/components/ui";
+import { formatDate, formatMoney } from "@/lib/format";
+import { label, optionsOf } from "@/lib/labels";
+import { leadFunnel, listLeads } from "@/server/modules/crm/leads";
+import { listMembers } from "@/server/modules/organizations/service";
+import { param } from "@/server/pages";
+import { can } from "@/server/permissions";
+import { requireTenant } from "@/server/tenancy";
+import { isOverdue, LeadStageBadge } from "../contactos/crm-components";
+
+export const metadata: Metadata = { title: "Prospectos" };
+
+/** Color de cada etapa del embudo: de frío (nuevo) a cerrado (ganado o perdido). */
+const STAGE_COLOR: Record<string, string> = {
+  NEW: "bg-brand-200",
+  CONTACTED: "bg-brand-300",
+  QUALIFIED: "bg-brand-400",
+  PROPOSAL: "bg-brand-500",
+  NEGOTIATION: "bg-brand-600",
+  WON: "bg-emerald-500",
+  LOST: "bg-slate-300",
+};
+
+export default async function LeadsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const tenant = await requireTenant();
+  const params = await searchParams;
+  const filters = {
+    q: param(params, "q"),
+    stage: param(params, "stage"),
+    ownerId: param(params, "owner"),
+    origin: param(params, "origin"),
+    overdue: param(params, "overdue") === "1",
+  };
+  const [leads, funnel, members] = await Promise.all([
+    listLeads(tenant, filters),
+    leadFunnel(tenant, { origin: filters.origin, ownerId: filters.ownerId }),
+    listMembers(tenant),
+  ]);
+  const memberName = new Map(members.map((m) => [m.user.id, m.user.name || m.user.email]));
+  const canWrite = can(tenant, "data:write");
+  const showingNonReal = filters.origin && filters.origin !== "REAL";
+  const filtered = Boolean(filters.q || filters.stage || filters.ownerId || filters.overdue);
+
+  return (
+    <>
+      <PageHeader icon={Target}
+        title="Prospectos"
+        description="Oportunidades de venta por etapa. Ganar o perder un prospecto es una decisión humana; los agentes solo sugieren seguimientos."
+        actions={
+          <span className="flex gap-2">
+            <LinkButton href="/prospectos/tareas" variant="secondary">Tareas de seguimiento</LinkButton>
+            {canWrite ? <LinkButton href="/prospectos/nuevo">Nuevo prospecto</LinkButton> : null}
+          </span>
+        }
+      />
+
+      {showingNonReal ? (
+        <div className="mb-4"><Notice tone="yellow">Mostrando datos de tipo «{label("dataOrigin", filters.origin!)}»: no son actividad comercial real.</Notice></div>
+      ) : null}
+
+      <section aria-label="Embudo" className="mb-6 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+        {funnel.map((f) => (
+          <Link
+            key={f.stage}
+            href={`/prospectos?stage=${f.stage}${filters.origin ? `&origin=${filters.origin}` : ""}`}
+            aria-current={filters.stage === f.stage ? "true" : undefined}
+            className={`surface group relative overflow-hidden p-3 pt-4 transition-shadow hover:shadow-card-hover ${filters.stage === f.stage ? "ring-2 ring-brand-500" : ""}`}
+          >
+            <span className={`absolute inset-x-0 top-0 h-1 ${STAGE_COLOR[f.stage] ?? "bg-slate-300"}`} aria-hidden />
+            <p className="text-xs font-medium text-slate-500">{label("leadStage", f.stage)}</p>
+            <p className="mt-1 text-[1.75rem]/8 font-light tracking-[-0.02em] text-slate-900 tabular-nums">{f.count}</p>
+            {f.values.map((v) => <p key={v.currency} className="truncate text-xs text-slate-600">{formatMoney(v.total, v.currency)}</p>)}
+          </Link>
+        ))}
+      </section>
+      <p className="-mt-4 mb-4 px-1 text-xs/5 text-slate-500">Valor estimado introducido manualmente; no es facturación. Sin conversión entre monedas.</p>
+
+      <form className="filter-bar" role="search">
+        <input type="search" name="q" defaultValue={filters.q} placeholder="Título o contacto" aria-label="Buscar prospectos" className="field-control" />
+        <select name="stage" defaultValue={filters.stage ?? ""} aria-label="Etapa" className="field-control">
+          <option value="">Todas las etapas</option>
+          {optionsOf("leadStage").map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </select>
+        <select name="owner" defaultValue={filters.ownerId ?? ""} aria-label="Responsable" className="field-control">
+          <option value="">Todos los responsables</option>
+          {members.map((m) => <option key={m.user.id} value={m.user.id}>{m.user.name || m.user.email}</option>)}
+        </select>
+                <label className="flex cursor-pointer items-center gap-2 self-stretch rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700 shadow-xs hover:border-slate-400 has-[:checked]:border-brand-500 has-[:checked]:bg-brand-50 has-[:checked]:text-brand-800"><input type="checkbox" name="overdue" value="1" defaultChecked={filters.overdue} className="h-4 w-4" /> Próxima acción vencida</label>
+        <button className="btn btn-secondary">Filtrar</button>
+      </form>
+
+      <ResultCount count={leads.length} noun={["prospecto", "prospectos"]} filtered={filtered} clearHref="/prospectos" limit={300} />
+      {leads.length === 0 && filtered ? (
+        <EmptyState icon={Target} title="Sin resultados" description="Ningún prospecto coincide con la búsqueda o los filtros." action={<LinkButton href="/prospectos" variant="secondary">Limpiar filtros</LinkButton>} />
+      ) : leads.length === 0 ? (
+        <EmptyState icon={Target}
+          title="Aún no hay prospectos"
+          description="Crea un prospecto desde la ficha de un contacto."
+          action={canWrite ? <LinkButton href="/prospectos/nuevo">Crear prospecto</LinkButton> : null}
+        />
+      ) : (
+        <Table>
+          <thead>
+            <tr><Th>Prospecto</Th><Th hideBelow="sm">Etapa</Th><Th hideBelow="md" className="text-right">Valor estimado</Th><Th>Próxima acción</Th><Th hideBelow="lg">Responsable</Th></tr>
+          </thead>
+          <tbody>
+            {leads.map((l) => {
+              const overdue = isOverdue(l.nextActionAt) && l.stage !== "WON" && l.stage !== "LOST";
+              return (
+                <tr key={l.id}>
+                  <Td>
+                    <TableLink href={`/prospectos/${l.id}`}>{l.title}</TableLink>
+                    <span className="mt-0.5 block text-xs/5 text-slate-500">{[l.contact.firstName, l.contact.lastName].filter(Boolean).join(" ")}{l.offer ? ` · ${l.offer.name}` : ""}</span>
+                    <span className="mt-1 flex sm:hidden"><LeadStageBadge stage={l.stage} /></span>
+                  </Td>
+                  <Td hideBelow="sm"><LeadStageBadge stage={l.stage} /></Td>
+                  <Td hideBelow="md" className="text-right tabular-nums">{l.estimatedValue ? formatMoney(l.estimatedValue, l.currency) : <span className="text-slate-400">—</span>}</Td>
+                  <Td>
+                    {l.nextAction ? <p className="text-pretty">{l.nextAction}</p> : null}
+                    {l.nextActionAt ? <p className={`text-xs/5 tabular-nums ${overdue ? "font-medium text-red-700" : "text-slate-500"}`}>{formatDate(l.nextActionAt)}{overdue ? " (vencida)" : ""}</p> : null}
+                    {!l.nextAction && !l.nextActionAt ? <span className="text-slate-400">—</span> : null}
+                  </Td>
+                  <Td hideBelow="lg">{l.ownerId ? memberName.get(l.ownerId) ?? "—" : <span className="text-slate-400">Sin asignar</span>}</Td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </Table>
+      )}
+    </>
+  );
+}

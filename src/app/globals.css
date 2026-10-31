@@ -1,0 +1,359 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "Cascadia Code", Consolas, monospace;
+  /* Marca: índigo eléctrico (estilo «fintech luminoso»). 600 sobre blanco da 6,2:1. */
+  --color-brand-50: #f3f1ff;
+  --color-brand-100: #e9e6ff;
+  --color-brand-200: #d4cfff;
+  --color-brand-300: #b9b9f9;
+  --color-brand-400: #8b7dfe;
+  --color-brand-500: #665efd;
+  --color-brand-600: #533afd;
+  --color-brand-700: #4434d4;
+  --color-brand-800: #2e2b8c;
+  --color-brand-900: #1c1e54;
+  --color-brand-950: #11123a;
+
+  /* Acento rubí: solo en degradados y en el paso actual del progreso. Nunca como botón. */
+  --color-acento-100: #fde7ef;
+  --color-acento-200: #fbcfe0;
+  --color-acento-400: #f2557f;
+  --color-acento-500: #ea2261;
+  --color-acento-600: #c81a51;
+
+  /* Tokens de superficie compartidos por Card, Stat, Table, Notice y EmptyState. */
+  --color-app: #f6f9fc; /* bg-app: blanco azulado muy claro */
+  --color-line: #e3e8ee; /* border-line: filete de superficie */
+  --radius-card: 0.75rem; /* rounded-card: 12 px, el mismo valor que rounded-xl */
+  /* Sombra azulada: eleva la tarjeta sin ensuciar el blanco. */
+  --shadow-card: 0 1px 3px rgb(0 55 112 / 0.08);
+  --shadow-card-hover: 0 2px 6px rgb(0 55 112 / 0.04), 0 8px 24px rgb(0 55 112 / 0.08);
+}
+
+/*
+ * Fuente de interfaz. next/font define `--font-inter` en el contenedor de la app, no en :root;
+ * con `inline`, la utilidad `font-ui` resuelve la variable en ese mismo elemento.
+ * `--font-sans` no cambia: la página pública de venta depende de él.
+ */
+@theme inline {
+  --font-ui: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+}
+
+/*
+ * Neutros de la app (y del acceso): la escala «slate» pasa a azul marino frío solo dentro de
+ * `.app-theme`, así las páginas públicas de venta conservan sus grises. Contraste: 500 sobre
+ * blanco ≈ 4,7:1 y 600 ≈ 6,6:1.
+ */
+.app-theme {
+  --color-slate-50: #f6f9fc;
+  --color-slate-100: #eef2f7;
+  --color-slate-200: #e3e8ee;
+  --color-slate-300: #c9d3df;
+  --color-slate-400: #97a3b6;
+  --color-slate-500: #64748d;
+  --color-slate-600: #4e5d76;
+  --color-slate-700: #3c4b63;
+  --color-slate-800: #273951;
+  --color-slate-900: #0d253d;
+  --color-slate-950: #061527;
+  color: var(--color-slate-900);
+  scrollbar-color: var(--color-slate-300) transparent;
+}
+
+/*
+ * Malla de color: la firma visual. Manchas de crema, naranja, lavanda, índigo y rubí fundidas
+ * en horizontal; se usa en la cabecera del panel y en el acceso, nunca detrás de texto pequeño.
+ */
+.bg-mesh {
+  background-color: #f5f3ff;
+  background-image:
+    radial-gradient(60% 120% at 0% 0%, #fde8c8 0%, transparent 60%),
+    radial-gradient(50% 110% at 32% 100%, #ffb38a 0%, transparent 55%),
+    radial-gradient(45% 120% at 62% 0%, #b9b9f9 0%, transparent 60%),
+    radial-gradient(45% 130% at 82% 100%, #665efd 0%, transparent 60%),
+    radial-gradient(40% 110% at 100% 10%, #f96bee 0%, transparent 60%),
+    radial-gradient(35% 90% at 100% 100%, #ea2261 0%, transparent 65%);
+}
+
+/* Importes y recuentos alineados en columnas (cifras tabulares). */
+.app-theme table {
+  font-variant-numeric: tabular-nums;
+}
+
+html {
+  color-scheme: light;
+}
+
+body {
+  background: var(--color-app);
+  color: #0d253d;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+@layer base {
+  /* Foco visible para navegación con teclado. Va en la capa base para que los controles de
+     formulario lo sustituyan por su propio anillo y no se vean los dos a la vez. */
+  :focus-visible {
+    outline: 2px solid var(--color-brand-600);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--color-brand-200);
+    color: var(--color-brand-950);
+  }
+}
+
+/* Casillas y radios con el color de la marca en toda la aplicación. */
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--color-brand-600);
+}
+
+@layer components {
+  /* Superficie compartida: tarjetas, cifras, tablas y avisos. */
+  .surface {
+    @apply rounded-card border border-line bg-white shadow-card;
+  }
+
+  /* Control de formulario: campos de texto, selectores y áreas de texto. */
+  .field-control {
+    @apply rounded-md border border-slate-300 bg-white px-3 py-2 text-sm/5 text-slate-900 shadow-xs transition-[border-color,box-shadow,background-color] duration-150 placeholder:text-slate-500 hover:border-slate-400 focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15 focus:outline-none disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-50 disabled:text-slate-500 disabled:shadow-none read-only:bg-slate-50 read-only:focus:ring-0 aria-[invalid=true]:border-red-400 aria-[invalid=true]:hover:border-red-500 aria-[invalid=true]:focus:border-red-500 aria-[invalid=true]:focus:ring-red-500/15;
+  }
+
+  /* Campos y selectores miden 40 px, igual que .btn. Los textareas crecen con el contenido. */
+  input.field-control,
+  select.field-control {
+    @apply h-10 py-0;
+  }
+
+  textarea.field-control {
+    @apply py-2 leading-5;
+  }
+
+  select.field-control {
+    @apply cursor-pointer appearance-none bg-no-repeat pr-9;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%2394a3b8'%3E%3Cpath fill-rule='evenodd' d='M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.06l3.71-3.83a.75.75 0 1 1 1.08 1.04l-4.25 4.39a.75.75 0 0 1-1.08 0L5.21 8.27a.75.75 0 0 1 .02-1.06Z' clip-rule='evenodd'/%3E%3C/svg%3E");
+    background-position: right 0.6rem center;
+    background-size: 1.1rem;
+  }
+
+  input[type="search"].field-control {
+    @apply bg-no-repeat pl-9;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%2394a3b8'%3E%3Cpath fill-rule='evenodd' d='M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM2 9a7 7 0 1 1 12.45 4.39l3.33 3.33a.75.75 0 1 1-1.06 1.06l-3.33-3.33A7 7 0 0 1 2 9Z' clip-rule='evenodd'/%3E%3C/svg%3E");
+    background-position: left 0.7rem center;
+    background-size: 1rem;
+  }
+
+  input[type="color"].field-control {
+    @apply h-10 cursor-pointer p-1;
+  }
+
+  /*
+   * Barra de filtros de los listados. En móvil, rejilla de 2 columnas iguales; desde sm, fila
+   * flexible. En ambos casos alineada abajo para que los campos con etiqueta y sin ella cuadren.
+   */
+  .filter-bar {
+    @apply mb-4 grid grid-cols-2 items-end gap-2 rounded-card border border-line bg-white p-2 shadow-card sm:flex sm:flex-wrap;
+  }
+
+  .filter-bar > * {
+    @apply w-full min-w-0 sm:w-auto;
+  }
+
+  .filter-bar > input[type="hidden"] {
+    display: none;
+  }
+
+  /* El buscador, los botones y las casillas ocupan toda la fila en móvil. */
+  .filter-bar > input[type="search"],
+  .filter-bar > .btn,
+  .filter-bar > button,
+  .filter-bar > label:not(.filter-label) {
+    @apply col-span-2 sm:col-auto;
+  }
+
+  /* Casilla como filtro: mide lo mismo que un control. */
+  .filter-bar > label:not(.filter-label) {
+    @apply min-h-10;
+  }
+
+  .filter-bar > .field-control,
+  .filter-bar > label > .field-control {
+    @apply sm:min-w-40;
+  }
+
+  /* Buscador con lupa: el icono va como imagen de fondo para no tocar cada formulario. */
+  .filter-bar > input[type="search"] {
+    @apply bg-no-repeat pl-9 sm:min-w-56 sm:flex-1;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.3-4.3'/%3E%3C/svg%3E");
+    background-position: 0.75rem center;
+    background-size: 1rem;
+  }
+
+  /* Dentro de una tarjeta, la barra se integra en el fondo. */
+  section .filter-bar {
+    @apply border-slate-200/80 bg-slate-50 shadow-none;
+  }
+
+  /*
+   * Panel de filtros con fila primaria (buscador, orden, botón) y filtros secundarios en un
+   * <details> nativo debajo. Lo usa el listado de productos (diseño §4.3); .filter-bar no cambia.
+   */
+  .filter-panel {
+    @apply mb-4 grid grid-cols-2 items-end gap-2 rounded-card border border-line bg-white p-2 shadow-card sm:grid-cols-[minmax(0,1fr)_16rem_auto];
+  }
+
+  .filter-panel > input[type="hidden"] {
+    display: none;
+  }
+
+  .filter-panel > input[type="search"] {
+    @apply col-span-2 bg-no-repeat pl-9 sm:col-span-1;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.3-4.3'/%3E%3C/svg%3E");
+    background-position: 0.75rem center;
+    background-size: 1rem;
+  }
+
+  .filter-panel > select {
+    @apply w-full min-w-0;
+  }
+
+  .filter-panel > details {
+    @apply col-span-full;
+  }
+
+  .filter-panel > details > summary {
+    @apply inline-flex min-h-10 cursor-pointer list-none items-center gap-1.5 rounded-md px-2.5 text-[13px]/5 font-medium text-slate-600 select-none hover:bg-slate-100 hover:text-slate-900 sm:min-h-8 [&::-webkit-details-marker]:hidden [&_svg]:h-3.5 [&_svg]:w-3.5;
+  }
+
+  .filter-panel > details > div {
+    /* Seis columnas solo desde 2xl: con la barra lateral, en lg los textos de las opciones se cortaban. */
+    @apply mt-2 grid grid-cols-2 gap-2 border-t border-slate-200/80 pt-2 sm:grid-cols-3 2xl:grid-cols-6;
+  }
+
+  .filter-panel > details select {
+    @apply w-full min-w-0;
+  }
+
+  .filter-label {
+    @apply flex flex-col gap-1 text-xs/5 font-medium text-slate-500;
+  }
+
+  /* Botones: 40 px de alto, como los controles. El borde transparente iguala primario y secundario. */
+  .btn {
+    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-transparent px-4 py-1.5 text-sm/5 font-medium transition-[color,background-color,border-color,box-shadow] duration-150 select-none disabled:pointer-events-none disabled:opacity-50 [&_svg]:h-4 [&_svg]:w-4 [&_svg]:shrink-0;
+  }
+
+  /* Botón pequeño (acciones de tabla y de cabecera de tarjeta): 32 px en escritorio, 40 px en móvil. */
+  .btn-sm {
+    @apply min-h-10 gap-1.5 rounded-md px-3 py-1 text-[13px]/5 sm:min-h-8 [&_svg]:h-3.5 [&_svg]:w-3.5;
+  }
+
+  .btn-primary {
+    @apply bg-brand-600 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.16),0_1px_3px_rgb(46_43_140/0.3)] hover:bg-brand-700 active:bg-brand-800;
+  }
+
+  .btn-secondary {
+    @apply border-slate-300 bg-white text-slate-800 shadow-xs hover:border-brand-300 hover:text-brand-700 hover:bg-brand-50/50 active:bg-brand-50;
+  }
+
+  .btn-danger {
+    @apply bg-red-600 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.12),0_1px_2px_rgb(127_29_29/0.15)] hover:bg-red-700 active:bg-red-800;
+  }
+
+  .btn-ghost {
+    @apply text-slate-600 hover:bg-slate-100 hover:text-slate-900 active:bg-slate-200/70;
+  }
+
+  /* Formularios secundarios plegables («Añadir fuente», «Registrar resultado»…). */
+  .disclosure {
+    @apply rounded-xl border border-dashed border-brand-200 bg-brand-50/30 transition-colors hover:border-brand-300 open:border-solid open:border-slate-200 open:bg-slate-50/70;
+  }
+
+  .disclosure > summary {
+    @apply flex cursor-pointer list-none items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium text-brand-700 select-none hover:bg-brand-50/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 [&::-webkit-details-marker]:hidden;
+  }
+
+  .disclosure > summary::before {
+    content: "+";
+    @apply flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-brand-100 text-sm leading-none font-semibold text-brand-700 transition-transform;
+  }
+
+  .disclosure[open] > summary::before {
+    @apply rotate-45;
+  }
+
+  .disclosure > form {
+    @apply mt-0! border-t border-slate-200 p-4;
+  }
+}
+
+/* El botón que se está enviando no debe parecer roto (fuera de capa para ganar a disabled:opacity-50). */
+.btn[aria-busy="true"]:disabled {
+  opacity: 0.8;
+  cursor: progress;
+}
+
+/*
+ * Indicador de desplazamiento horizontal en tablas: sombras que solo aparecen en el borde con
+ * contenido oculto (las capas «local» tapan la sombra al llegar al extremo). CSS puro, sin JS.
+ */
+.table-scroll {
+  /* Contiene los .sr-only (position: absolute) de las celdas: sin esto escapan del recorte y desbordan el documento en móvil. */
+  position: relative;
+  overflow-x: auto;
+  background-color: #fff;
+  background-image:
+    linear-gradient(to right, #fff 30%, rgb(255 255 255 / 0)),
+    linear-gradient(to left, #fff 30%, rgb(255 255 255 / 0)),
+    radial-gradient(farthest-side at 0 50%, rgb(15 23 42 / 0.12), transparent),
+    radial-gradient(farthest-side at 100% 50%, rgb(15 23 42 / 0.12), transparent);
+  background-position:
+    left center,
+    right center,
+    left center,
+    right center;
+  background-repeat: no-repeat;
+  background-size:
+    40px 100%,
+    40px 100%,
+    12px 100%,
+    12px 100%;
+  background-attachment: local, local, scroll, scroll;
+}
+
+/* Mientras se envía un formulario, los campos se atenúan. */
+form[aria-busy="true"] .field-control {
+  opacity: 0.7;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes slide-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::backdrop {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

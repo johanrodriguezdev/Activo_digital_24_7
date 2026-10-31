@@ -1,0 +1,186 @@
+import "server-only";
+import { z } from "zod";
+import { db } from "@/server/db";
+import { PolicyError } from "@/server/errors";
+import { suggestFollowup } from "@/server/modules/crm/leads";
+import { getFunnel } from "@/server/modules/funnels/service";
+import { analyzeSourcesWithAgent } from "@/server/modules/research/service";
+import { SALES_PAGE_FLOW_TIMEOUT_MS } from "@/server/modules/sales-page-flow/budget";
+import { runSalesPageFlowStep } from "@/server/modules/sales-page-flow/service";
+import { salesPageCopyBlocker } from "@/server/modules/sales-pages/content";
+import { generateWithCopywriter } from "@/server/modules/sales-pages/service";
+import type { Permission, TenantContext } from "@/server/permissions";
+import type { CopywriteNote } from "./results";
+
+const MISSING_OFFER_REASON = "Página de venta sin oferta aprobada: crea la oferta y pide su aprobación, o usa «Crear embudo con IA» en el producto.";
+
+// Catálogo cerrado de tareas en segundo plano. Solo se ejecutan los tipos registrados aquí, con su
+// carga validada por Zod: nunca código ni consultas arbitrarias.
+
+export interface JobRunContext {
+  signal: AbortSignal;
+  now: Date;
+}
+
+interface BaseDefinition<S extends z.ZodType> {
+  label: string;
+  description: string;
+  payload: S;
+  /** Permiso que necesita quien la encola (y que debe seguir teniendo al ejecutarse). */
+  permission: Permission;
+  /** Puede programarse de forma periódica desde la administración. */
+  schedulable: boolean;
+  defaults: { priority: number; maxAttempts: number; timeoutMs: number };
+}
+
+export interface OrgJobDefinition<S extends z.ZodType = z.ZodType> extends BaseDefinition<S> {
+  scope: "organization";
+  run(ctx: TenantContext, payload: z.infer<S>, run: JobRunContext): Promise<unknown>;
+}
+
+export interface SystemJobDefinition<S extends z.ZodType = z.ZodType> extends BaseDefinition<S> {
+  scope: "system";
+  run(payload: z.infer<S>, run: JobRunContext): Promise<unknown>;
+}
+
+export type JobDefinition = OrgJobDefinition | SystemJobDefinition;
+
+function defineOrgJob<S extends z.ZodType>(def: Omit<OrgJobDefinition<S>, "scope">): OrgJobDefinition {
+  return { ...def, scope: "organization" } as OrgJobDefinition;
+}
+
+function defineSystemJob<S extends z.ZodType>(def: Omit<SystemJobDefinition<S>, "scope">): SystemJobDefinition {
+  return { ...def, scope: "system" } as SystemJobDefinition;
+}
+
+const suggestFollowups = defineOrgJob({
+  label: "Sugerir seguimientos",
+  description: "Pide al asistente de seguimiento un siguiente paso para prospectos reales abiertos, sin tareas pendientes y sin cambios recientes. Crea tareas; no envía mensajes.",
+  payload: z.object({ maxLeads: z.coerce.number().int().min(1).max(20).default(5), staleDays: z.coerce.number().int().min(1).max(90).default(7) }),
+  permission: "ai:run",
+  schedulable: true,
+  defaults: { priority: 0, maxAttempts: 2, timeoutMs: 300_000 },
+  async run(ctx, payload, { signal, now }) {
+    const leads = await db.lead.findMany({
+      where: {
+        organizationId: ctx.organizationId,
+        dataOrigin: "REAL",
+        stage: { notIn: ["WON", "LOST"] },
+        updatedAt: { lt: new Date(now.getTime() - payload.staleDays * 86_400_000) },
+        crmTasks: { none: { status: "OPEN" } },
+      },
+      select: { id: true },
+      orderBy: { updatedAt: "asc" },
+      take: payload.maxLeads,
+    });
+    const outcome = { considered: leads.length, tasks: 0, failed: 0, simulated: 0 };
+    for (const lead of leads) {
+      if (signal.aborted) break;
+      const { result, task } = await suggestFollowup(ctx, lead.id);
+      if (task) outcome.tasks += 1;
+      else outcome.failed += 1;
+      if (result.simulated) outcome.simulated += 1;
+    }
+    return outcome;
+  },
+});
+
+const analyzeSources = defineOrgJob({
+  label: "Analizar fuentes de una investigación",
+  description: "Ejecuta el investigador de mercado sobre las fuentes registradas y guarda los hallazgos.",
+  payload: z.object({ researchId: z.string().min(1).max(64) }),
+  permission: "ai:run",
+  schedulable: false,
+  defaults: { priority: 5, maxAttempts: 2, timeoutMs: 180_000 },
+  async run(ctx, payload) {
+    const result = await analyzeSourcesWithAgent(ctx, payload.researchId);
+    return { runId: result.runId, status: result.status, simulated: result.simulated, saved: result.saved };
+  },
+});
+
+const copywriteFunnel = defineOrgJob({
+  label: "Redactar un embudo con IA",
+  description: "Ejecuta el redactor sobre cada página en borrador del embudo, en orden. No publica ni cambia enlaces; las páginas publicadas se omiten.",
+  payload: z.object({ funnelId: z.string().min(1).max(64), tone: z.string().trim().max(200).optional() }),
+  permission: "ai:run",
+  schedulable: false,
+  defaults: { priority: 5, maxAttempts: 1, timeoutMs: 600_000 },
+  async run(ctx, payload, { signal }) {
+    const funnel = await getFunnel(ctx, payload.funnelId);
+    const outcome = { pages: funnel.pages.length, done: 0, skipped: 0, failed: 0, simulated: 0, notes: [] as CopywriteNote[] };
+    for (const page of funnel.pages) {
+      if (signal.aborted) break;
+      if (page.status !== "DRAFT") {
+        outcome.skipped += 1;
+        continue;
+      }
+      // Una página de venta sin oferta aprobada se omite sin llamar al agente; la nota dice cómo resolverlo.
+      if (salesPageCopyBlocker(page) === "missing_approved_offer") {
+        outcome.skipped += 1;
+        outcome.notes.push({ pageId: page.id, title: page.title, reason: MISSING_OFFER_REASON, code: "missing_approved_offer" });
+        continue;
+      }
+      try {
+        const result = await generateWithCopywriter(ctx, page.id, { tone: payload.tone || null });
+        if (result.status === "SUCCEEDED") outcome.done += 1;
+        else outcome.failed += 1;
+        if (result.simulated) outcome.simulated += 1;
+      } catch (error) {
+        // Una página que no se puede redactar no detiene el resto.
+        if (!(error instanceof PolicyError)) throw error;
+        outcome.skipped += 1;
+        outcome.notes.push({ pageId: page.id, title: page.title, reason: error.message.slice(0, 300), code: "policy" });
+      }
+    }
+    return outcome;
+  },
+});
+
+const salesPageFlow = defineOrgJob({
+  label: "Crear embudo con IA",
+  description: "Avanza el flujo del embudo de un producto: oferta, aprobación humana, tipo de embudo y diseño, redacción y revisión de cada página. Se detiene en la aprobación y, si el siguiente paso no cabe en el tiempo que queda, continúa en otra tarea. No aprueba, no publica ni envía nada.",
+  payload: z.object({ flowId: z.string().trim().min(1).max(64) }),
+  permission: "ai:run",
+  schedulable: false,
+  // Cada paso cabe solo en este tiempo (peor caso calculado en budget.ts); entre pasos, el flujo se
+  // releva a otra tarea si el siguiente no cabe en lo que queda.
+  defaults: { priority: 5, maxAttempts: 1, timeoutMs: SALES_PAGE_FLOW_TIMEOUT_MS },
+  // El tiempo se mide desde que empieza el manejador (donde arranca el límite de la tarea), no desde `now`:
+  // en un lote, `now` es la hora del reclamo y puede ser anterior.
+  async run(ctx, payload, { signal }) {
+    return runSalesPageFlowStep(ctx, payload.flowId, signal, undefined, { startedAt: new Date(), timeoutMs: SALES_PAGE_FLOW_TIMEOUT_MS });
+  },
+});
+
+const RETENTION_DAYS = 30;
+
+const cleanup = defineSystemJob({
+  label: "Limpieza",
+  description: `Borra sesiones, verificaciones y contadores de límite caducados, y tareas terminadas hace más de ${RETENTION_DAYS} días.`,
+  payload: z.object({}),
+  permission: "jobs:manage",
+  schedulable: false,
+  defaults: { priority: -10, maxAttempts: 3, timeoutMs: 60_000 },
+  async run(_payload, { now }) {
+    const cutoff = new Date(now.getTime() - RETENTION_DAYS * 86_400_000);
+    const [sessions, verifications, jobs, rateLimits] = await Promise.all([
+      db.session.deleteMany({ where: { expiresAt: { lt: now } } }),
+      db.verification.deleteMany({ where: { expiresAt: { lt: now } } }),
+      db.job.deleteMany({ where: { status: { in: ["SUCCEEDED", "CANCELLED", "FAILED"] }, finishedAt: { lt: cutoff } } }),
+      db.rateLimitBucket.deleteMany({ where: { expiresAt: { lt: now } } }),
+    ]);
+    return { sessions: sessions.count, verifications: verifications.count, jobs: jobs.count, rateLimits: rateLimits.count };
+  },
+});
+
+export const JOB_TYPES: Record<string, JobDefinition> = {
+  "crm.suggest-followups": suggestFollowups,
+  "funnel.copywrite": copywriteFunnel,
+  "research.analyze-sources": analyzeSources,
+  "sales-page.flow": salesPageFlow,
+  "system.cleanup": cleanup,
+};
+
+export function jobDefinition(type: string): JobDefinition | undefined {
+  return Object.hasOwn(JOB_TYPES, type) ? JOB_TYPES[type] : undefined;
+}

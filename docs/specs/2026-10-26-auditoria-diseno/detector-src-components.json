@@ -1,0 +1,32 @@
+[
+  {
+    "antipattern": "side-tab",
+    "name": "Side-tab accent border",
+    "description": "Thick colored border on one side of a card — the most recognizable tell of AI-generated UIs. Use a subtler accent or remove it entirely.",
+    "severity": "warning",
+    "category": "slop",
+    "file": "C:\\Users\\johan\\Documentos\\Apps\\Activo_digital_24_7\\src\\components\\ui.tsx",
+    "line": 455,
+    "snippet": "w-[3px] + bg-amber-500 stripe child",
+    "importedBy": [
+      "agent-run.tsx",
+      "form.tsx",
+      "media.tsx"
+    ]
+  },
+  {
+    "antipattern": "side-tab",
+    "name": "Side-tab accent border",
+    "description": "Thick colored border on one side of a card — the most recognizable tell of AI-generated UIs. Use a subtler accent or remove it entirely.",
+    "severity": "warning",
+    "category": "slop",
+    "file": "C:\\Users\\johan\\Documentos\\Apps\\Activo_digital_24_7\\src\\components\\ui.tsx",
+    "line": 461,
+    "snippet": "w-[3px] + bg-red-500 stripe child",
+    "importedBy": [
+      "agent-run.tsx",
+      "form.tsx",
+      "media.tsx"
+    ]
+  }
+]
