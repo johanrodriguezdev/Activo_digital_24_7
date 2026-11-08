@@ -247,7 +247,9 @@ describe("diseñador de página y revisor de afirmaciones", () => {
     expect(check(fixed, input)).toEqual([]);
     expect(fixed.sections[0]).toEqual({ type: "HERO", enabled: true });
     expect(fixed.sections.map((s) => s.type).sort()).toEqual([...mockDesign(input).sections.map((s) => s.type)].sort());
-    expect(fixed.sections.filter((s) => s.type !== "HERO").every((s) => !s.enabled)).toBe(true); // las añadidas entran apagadas
+    // VALUE_PROPOSITION es de la plantilla y venía encendida: se conserva. Las añadidas entran apagadas.
+    expect(fixed.sections.find((s) => s.type === "VALUE_PROPOSITION")).toEqual({ type: "VALUE_PROPOSITION", enabled: true });
+    expect(fixed.sections.filter((s) => s.type !== "HERO" && s.type !== "VALUE_PROPOSITION").every((s) => !s.enabled)).toBe(true);
     expect(fixed.design).toEqual({ theme: "claro", font: "serif", width: "normal", accent: "#4f46e5" });
     expect(fixed.rationale).toContain("Ajustado");
     expect(designer.normalize!({ ...messy, template: "captacion" }, input)).toMatchObject({ template: "producto-fisico" });

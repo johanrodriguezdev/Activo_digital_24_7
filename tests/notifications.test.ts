@@ -46,4 +46,20 @@ describe("avisos de la barra superior", () => {
     expect(items[2]).toMatchObject({ detail: "Aprobar la oferta", urgent: false, href: "/aprobaciones" });
     expect(items[3]).toMatchObject({ detail: "Llamar a Ana", when: "Vencía hace 2 días", href: `/contactos/${contact.id}` });
   });
+
+  it("avisa de los mensajes que el agente comercial dejó redactados en prospectos reales", async () => {
+    const owner = await createTestTenant();
+    const org = { organizationId: owner.organizationId };
+    const contact = await db.contact.create({ data: { ...org, firstName: "Luis", source: "MANUAL" } });
+    const real = await db.lead.create({ data: { ...org, title: "Café", contactId: contact.id, currency: "EUR", dataOrigin: "REAL" } });
+    const test = await db.lead.create({ data: { ...org, title: "Prueba", contactId: contact.id, currency: "EUR", dataOrigin: "TEST" } });
+    const draft = { ...org, title: "Escribir por WhatsApp", createdByType: "AGENT" as const, agentRunId: "run-1", createdAt: ago(30), dueAt: new Date(NOW.getTime() + 60_000) };
+    await db.crmTask.create({ data: { ...draft, leadId: real.id } });
+    await db.crmTask.create({ data: { ...draft, leadId: test.id } });
+    await db.crmTask.create({ data: { ...draft, leadId: real.id, status: "DONE" } });
+
+    const { total, items } = await listNotifications(owner, NOW);
+    expect(total).toBe(1);
+    expect(items[0]).toMatchObject({ kind: "draft", title: "Mensaje listo para enviar", detail: "Luis · Café", href: `/prospectos/${real.id}`, when: "hace 30 min" });
+  });
 });

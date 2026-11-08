@@ -451,6 +451,7 @@ export default async function SalesPageDetailPage({ params, searchParams }: { pa
                   title={page.title}
                   offer={previewOffer}
                   design={page.design}
+                  kind={page.kind}
                   privacyPolicyUrl={page.organization.privacyPolicyUrl}
                   sections={page.sections.filter((s) => s.enabled)}
                   productImageSrc={memberImageSrc}

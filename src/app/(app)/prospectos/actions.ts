@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { formToObject, runAction, type ActionState } from "@/server/actions";
 import { PolicyError } from "@/server/errors";
 import { changeLeadStage, createLead, createTask, setTaskStatus, suggestFollowup, updateLead } from "@/server/modules/crm/leads";
+import { markFollowupSent, qualifyLead } from "@/server/modules/crm/qualification";
 import { requireTenant } from "@/server/tenancy";
 
 export async function createLeadAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -61,7 +62,28 @@ export async function suggestFollowupAction(leadId: string, _prev: ActionState, 
     if (result.status !== "SUCCEEDED" || !task) throw new PolicyError(`El asistente de seguimiento no pudo completar la sugerencia: ${result.error ?? "error desconocido"}.`);
     revalidatePath(`/prospectos/${leadId}`);
     return result.simulated
-      ? "Sugerencia creada como tarea con el proveedor simulado: el mensaje no es de un modelo real. No se envió nada."
-      : "Sugerencia creada como tarea. No se envió nada: revisa el mensaje en la ejecución del agente.";
+      ? "Mensaje redactado con el proveedor simulado (no es de un modelo real). No se envió nada."
+      : "Mensaje redactado: lo tienes listo en «Agente comercial». No se envió nada.";
+  });
+}
+
+export async function qualifyLeadAction(leadId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  const tenant = await requireTenant();
+  return runAction(formData, async () => {
+    const { result, qualification } = await qualifyLead(tenant, leadId);
+    if (!qualification) throw new PolicyError(`El clasificador no pudo completar la clasificación: ${result.error ?? "error desconocido"}.`);
+    revalidatePath(`/prospectos/${leadId}`);
+    revalidatePath("/prospectos");
+    return result.simulated ? "Clasificado con el proveedor simulado (reglas fijas, no un modelo real)." : "Prospecto clasificado.";
+  });
+}
+
+export async function markFollowupSentAction(leadId: string, taskId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  const tenant = await requireTenant();
+  return runAction(formData, async () => {
+    await markFollowupSent(tenant, taskId);
+    revalidatePath(`/prospectos/${leadId}`);
+    revalidatePath("/prospectos/tareas");
+    return "Seguimiento registrado en el historial.";
   });
 }

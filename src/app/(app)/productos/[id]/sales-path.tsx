@@ -1,93 +1,81 @@
-import type { CSSProperties } from "react";
 import Link from "next/link";
 import { ArrowRight, Check, Clock, ExternalLink } from "lucide-react";
 import { cx, ICON_STROKE, LinkButton } from "@/components/ui";
 import type { ProductSalesPath } from "@/server/modules/products/sales-path";
 
 /**
- * «Ruta a la venta» del producto: cinco peldaños desde la ficha hasta la primera venta real, con el
- * siguiente paso destacado y su acción. Mismo lenguaje visual que la ruta del panel.
+ * «Ruta a la venta» del producto: una tira fina de cinco tramos iguales, desde la ficha hasta la
+ * primera venta real, con el siguiente paso y su acción. Los tramos hechos van en índigo y el
+ * siguiente en rubí, como la ruta del menú.
  */
 export function SalesPathPanel({ path, canWrite }: { path: ProductSalesPath; canWrite: boolean }) {
   const { steps, next, done } = path;
   return (
-    <section aria-labelledby="ruta-producto" className="mb-6 overflow-hidden rounded-xl bg-white shadow-[0_2px_6px_rgb(0_55_112/0.04),0_12px_32px_rgb(0_55_112/0.12)]">
-      <div className="flex flex-col gap-4 p-5 sm:flex-row sm:items-start sm:justify-between sm:p-6">
+    <section aria-labelledby="ruta-producto" className="surface mb-6 px-5 py-4 sm:px-6">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
         <div className="min-w-0">
-          <h2 id="ruta-producto" className="flex flex-wrap items-baseline gap-x-3 text-xl/7 font-normal tracking-[-0.01em] text-slate-900">
+          <h2 id="ruta-producto" className="flex flex-wrap items-baseline gap-x-2 text-[15px]/6 font-medium text-slate-900">
             {next ? "Ruta a la venta" : "Este producto ya vende"}
-            <span className="text-sm/5 font-medium text-brand-700 tabular-nums">{done} de {steps.length}</span>
+            <span className="text-xs/5 font-medium text-slate-500 tabular-nums">{done} de {steps.length}</span>
           </h2>
-          <p className="mt-1 max-w-2xl text-sm/6 text-slate-600">
+          <p className="mt-0.5 max-w-2xl text-[13px]/5 text-pretty text-slate-600">
             {next ? (
-              <>Siguiente: <span className="font-medium text-slate-900">{next.label.toLowerCase()}</span>. {next.detail}</>
+              <>
+                <span className="font-medium text-acento-600">Siguiente:</span>{" "}
+                <span className="font-medium text-slate-900">{next.label.toLowerCase()}</span>. {next.detail}
+              </>
             ) : (
               <>Tiene página publicada y ventas reales. Sigue su margen en la pestaña Precio y costes.</>
             )}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2 sm:shrink-0 max-sm:[&>*]:flex-1">
+        <div className="flex flex-col-reverse gap-2 sm:shrink-0 sm:flex-row">
           {path.publishedPath ? (
-            <LinkButton href={path.publishedPath} variant="secondary" target="_blank">
+            <LinkButton href={path.publishedPath} variant="secondary" size="sm" target="_blank">
               <ExternalLink aria-hidden className="h-4 w-4" strokeWidth={ICON_STROKE} />
               Ver página
             </LinkButton>
           ) : null}
           {next && canWrite ? (
-            <LinkButton href={next.href}>
+            <LinkButton href={next.href} size="sm">
               {next.action}
-              <ArrowRight aria-hidden />
+              <ArrowRight aria-hidden className="h-4 w-4" />
             </LinkButton>
           ) : null}
         </div>
       </div>
-      <ol className="grid grid-cols-1 gap-px border-t border-line bg-line md:grid-cols-5">
+      <ol className="mt-4 grid grid-cols-5 gap-1.5">
         {steps.map((step, i) => {
           const current = step.key === next?.key;
           const external = step.key === "publicada" && step.done;
           return (
-            <li key={step.key} className="bg-white">
+            <li key={step.key} className="min-w-0">
               <Link
                 href={step.href}
                 target={external ? "_blank" : undefined}
+                title={step.detail}
                 aria-current={current ? "step" : undefined}
-                className={cx(
-                  "group flex h-full items-start gap-3 px-5 py-3.5 transition-colors md:flex-col md:items-stretch md:gap-3 md:px-4 md:pt-5 md:pb-4",
-                  current ? "bg-acento-100/60 hover:bg-acento-100" : "hover:bg-slate-50",
-                )}
+                className="group flex flex-col gap-2 rounded-md pt-1 pb-0.5 focus-visible:outline-offset-2"
               >
-                {/* Peldaño: sube con cada paso sobre una línea base común (desde md; en móvil, marcador redondo). */}
-                <span aria-hidden className="hidden md:flex md:h-14 md:items-end">
-                  <span
-                    className={cx(
-                      "w-full rounded-md md:h-(--h)",
-                      step.done ? "bg-linear-to-t from-brand-600 to-brand-400" : current ? "bg-linear-to-t from-acento-500 to-[#f96bee]" : step.waiting ? "bg-amber-300" : "bg-slate-200",
-                    )}
-                    style={{ "--h": `${12 + i * 10}px` } as CSSProperties}
-                  />
-                </span>
                 <span
                   aria-hidden
                   className={cx(
-                    "mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold md:hidden",
-                    step.done ? "bg-brand-600 text-white" : current ? "bg-acento-500 text-white" : "bg-slate-200 text-slate-600",
+                    "h-1.5 rounded-[3px] transition-opacity group-hover:opacity-80",
+                    step.done ? "bg-brand-600" : current ? "bg-acento-500" : step.waiting ? "bg-amber-300" : "bg-slate-200",
                   )}
-                >
-                  {step.done ? <Check className="h-3.5 w-3.5" /> : i + 1}
+                />
+                <span aria-hidden className="hidden items-center gap-1.5 text-xs/4 font-medium sm:flex">
+                  {step.done ? (
+                    <Check className="h-3.5 w-3.5 shrink-0 text-brand-600" strokeWidth={2.25} aria-hidden />
+                  ) : step.waiting ? (
+                    <Clock className="h-3.5 w-3.5 shrink-0 text-amber-600" strokeWidth={2.25} aria-hidden />
+                  ) : (
+                    <span aria-hidden className={cx("w-3.5 shrink-0 text-center tabular-nums", current ? "text-acento-600" : "text-slate-400")}>{i + 1}</span>
+                  )}
+                  <span className={cx("truncate", step.done ? "text-slate-500" : current ? "text-slate-900" : "text-slate-500 group-hover:text-slate-700")}>{step.label}</span>
                 </span>
-                <span className="min-w-0">
-                  <span className="flex items-center gap-1.5 text-[13px]/5 font-medium text-slate-900">
-                    {step.done ? (
-                      <Check className="hidden h-3.5 w-3.5 shrink-0 text-brand-600 md:block" strokeWidth={2.25} aria-hidden />
-                    ) : step.waiting ? (
-                      <Clock className="hidden h-3.5 w-3.5 shrink-0 text-amber-600 md:block" strokeWidth={2.25} aria-hidden />
-                    ) : (
-                      <span className={cx("hidden tabular-nums md:inline", current ? "text-acento-600" : "text-slate-500")}>{i + 1}.</span>
-                    )}
-                    <span className={step.done ? "text-slate-600" : undefined}>{step.label}</span>
-                  </span>
-                  <span className="mt-0.5 line-clamp-2 block text-xs/5 text-slate-500 group-hover:text-slate-600">{step.detail}</span>
-                  <span className="sr-only">{step.done ? "(hecho)" : step.waiting ? "(esperando aprobación)" : current ? "(siguiente)" : "(pendiente)"}</span>
+                <span className="sr-only">
+                  {step.label}: {step.detail} {step.done ? "(hecho)" : step.waiting ? "(esperando aprobación)" : current ? "(siguiente)" : "(pendiente)"}
                 </span>
               </Link>
             </li>

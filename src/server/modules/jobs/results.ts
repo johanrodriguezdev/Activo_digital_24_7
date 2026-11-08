@@ -67,10 +67,18 @@ function describeFlow(result: Record<string, unknown>): DescribedJobResult | nul
   };
 }
 
+function describeQualify(result: Record<string, unknown>): DescribedJobResult {
+  const counts = ([["Revisados", result.considered], ["Clasificados", result.qualified], ["Calientes", result.hot], ["Mensajes redactados", result.drafts], ["Fallidos", result.failed]] as const)
+    .flatMap(([text, value]) => (num(value) === null ? [] : [{ label: text, value: num(value)! }]));
+  const lines: ResultLine[] = num(result.considered) === 0 ? [{ text: "No había prospectos nuevos ni con actividad desde la última clasificación.", tone: "gray" }] : [];
+  return { counts, lines, simulated: num(result.simulated) };
+}
+
 /** Devuelve `null` para los tipos sin presentación propia (se sigue mostrando el JSON truncado). */
 export function describeJobResult(type: string, result: unknown): DescribedJobResult | null {
   if (!isRecord(result)) return null;
   if (type === "funnel.copywrite") return describeCopywrite(result);
   if (type === "sales-page.flow") return describeFlow(result);
+  if (type === "crm.qualify-leads") return describeQualify(result);
   return null;
 }

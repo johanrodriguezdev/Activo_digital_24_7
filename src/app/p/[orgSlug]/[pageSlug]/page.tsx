@@ -63,6 +63,9 @@ export default async function PublicSalesPage({ params, searchParams }: Props) {
         offer={page.offer}
         sections={page.sections}
         design={page.design}
+        kind={page.kind}
+        brand={page.organizationName}
+        funnelSteps={page.funnelSteps}
         resolveLink={(section) => `${basePath}/ir/${section.id}${visitor.carry}`}
         stickyCta
         productImageSrc={(assetId) => `${basePath}/imagen/${encodeURIComponent(assetId)}`}

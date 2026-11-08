@@ -424,12 +424,15 @@ export function SubmitButton({ children, variant = "primary", pendingText = "Gua
 const SECTION_COLUMNS = { 1: "", 2: "sm:grid-cols-2", 3: "sm:grid-cols-3" } as const;
 
 /** Bloque de un formulario largo: título y explicación a la izquierda, campos a la derecha. */
-export function FormSection({ id, title, description, columns = 2, children }: {
+export function FormSection({ id, title, description, columns = 2, hidden, children }: {
   /** Ancla para enlazar a la sección (p. ej. `/productos/[id]/editar#precio`). */
-  id?: string; title: string; description?: ReactNode; columns?: keyof typeof SECTION_COLUMNS; children: ReactNode;
+  id?: string; title: string; description?: ReactNode; columns?: keyof typeof SECTION_COLUMNS;
+  /** Oculta la sección sin quitarla del formulario: sus campos se siguen enviando. */
+  hidden?: boolean;
+  children: ReactNode;
 }) {
   return (
-    <fieldset id={id} className="@container scroll-mt-6 border-t border-slate-200/80 pt-6 first:border-t-0 first:pt-0">
+    <fieldset id={id} hidden={hidden} className="@container scroll-mt-6 border-t border-slate-200/80 pt-6 first:border-t-0 first:pt-0">
       <legend className="sr-only">{title}</legend>
       {/* La columna lateral aparece solo cuando el formulario tiene anchura suficiente. */}
       <div className="grid grid-cols-1 gap-x-10 gap-y-4 @3xl:grid-cols-[14rem_minmax(0,1fr)]">

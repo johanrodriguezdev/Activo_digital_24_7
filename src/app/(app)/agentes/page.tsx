@@ -5,6 +5,7 @@ import {
   ChartColumn,
   ChevronRight,
   FlaskConical,
+  Flame,
   Funnel,
   History,
   Lightbulb,
@@ -40,6 +41,7 @@ const AGENT_ICON: Record<string, LucideIcon> = {
   copywriter: PenLine,
   "claims-reviewer": ShieldCheck,
   "campaign-assistant": Megaphone,
+  "lead-qualifier": Flame,
   "sales-assistant": MessagesSquare,
   "followup-assistant": ListChecks,
   "results-analyst": ChartColumn,
@@ -50,7 +52,7 @@ const AGENT_ICON: Record<string, LucideIcon> = {
 const STAGES: { title: string; description: string; keys: string[] }[] = [
   { title: "Investigar el mercado", description: "Antes de decidir qué vender.", keys: ["market-researcher", "opportunity-analyst"] },
   { title: "Preparar la oferta y la página", description: "Del producto a una página de venta revisada.", keys: ["offer-strategist", "funnel-planner", "page-designer", "copywriter", "claims-reviewer"] },
-  { title: "Atraer y vender", description: "Campañas, conversaciones y seguimientos.", keys: ["campaign-assistant", "sales-assistant", "followup-assistant"] },
+  { title: "Atraer y vender", description: "Campañas, clasificación de compradores, conversaciones y seguimientos.", keys: ["campaign-assistant", "lead-qualifier", "sales-assistant", "followup-assistant"] },
   { title: "Medir y coordinar", description: "Lectura de resultados y flujos de varios agentes.", keys: ["results-analyst", "task-coordinator"] },
 ];
 

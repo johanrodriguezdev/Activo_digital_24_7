@@ -1,6 +1,9 @@
 import "server-only";
 import type { DataOrigin } from "@/generated/prisma/enums";
 import { db } from "@/server/db";
+import { leadInsights } from "@/server/modules/crm/qualification";
+import { EVENT } from "@/server/modules/funnels/analytics";
+import { relativeTime } from "@/server/modules/notifications/service";
 import { assertCan, type TenantContext } from "@/server/permissions";
 
 /** Pendientes del equipo: recuentos reales, sin estimaciones. */
@@ -84,4 +87,106 @@ export async function workspaceOverview(ctx: TenantContext, now = new Date()) {
       members,
     },
   };
+}
+
+export interface HotLeadItem {
+  id: string;
+  name: string;
+  title: string;
+  score: number;
+  /** «hace 3 h»: desde la clasificación, calculado aquí para no usar la hora en el renderizado. */
+  when: string;
+  simulated: boolean;
+}
+
+/**
+ * Trabajo que los agentes dejaron listo para una persona, solo con datos reales:
+ * - prospectos calientes sin atender: abiertos, cuya última clasificación es «caliente» y sin ninguna
+ *   interacción registrada por una persona después de esa clasificación;
+ * - mensajes listos para enviar: borradores del agente comercial sin vencer (los vencidos ya cuentan
+ *   como seguimiento vencido, igual que en el centro de avisos).
+ */
+export async function agentDesk(ctx: TenantContext, now = new Date(), limit = 5) {
+  assertCan(ctx, "data:read");
+  const org = { organizationId: ctx.organizationId };
+  const [leads, readyDrafts] = await Promise.all([
+    db.lead.findMany({
+      where: { ...org, dataOrigin: "REAL", stage: { notIn: ["WON", "LOST"] } },
+      select: { id: true, title: true, contact: { select: { firstName: true, lastName: true } } },
+      orderBy: { updatedAt: "desc" },
+      take: 500,
+    }),
+    db.crmTask.count({
+      where: {
+        ...org,
+        status: "OPEN",
+        createdByType: "AGENT",
+        agentRunId: { not: null },
+        lead: { is: { dataOrigin: "REAL" } },
+        OR: [{ dueAt: null }, { dueAt: { gte: now } }],
+      },
+    }),
+  ]);
+  const insights = await leadInsights(ctx, leads.map((l) => l.id));
+  const hot = leads.filter((l) => insights.get(l.id)?.qualification.temperature === "HOT");
+  const touched = hot.length
+    ? await db.interaction.groupBy({
+      by: ["leadId"],
+      where: { ...org, leadId: { in: hot.map((l) => l.id) }, createdByType: "USER" },
+      _max: { occurredAt: true },
+    })
+    : [];
+  const lastHuman = new Map(touched.map((t) => [t.leadId, t._max.occurredAt]));
+  const unattended = hot
+    .map((l) => ({ lead: l, insight: insights.get(l.id)! }))
+    .filter(({ lead, insight }) => {
+      const at = lastHuman.get(lead.id);
+      return !at || at < insight.at;
+    })
+    .sort((a, b) => b.insight.qualification.score - a.insight.qualification.score || b.insight.at.getTime() - a.insight.at.getTime());
+  const hotLeads: HotLeadItem[] = unattended.slice(0, limit).map(({ lead, insight }) => ({
+    id: lead.id,
+    name: [lead.contact.firstName, lead.contact.lastName].filter(Boolean).join(" "),
+    title: lead.title,
+    score: insight.qualification.score,
+    when: relativeTime(insight.at, now),
+    simulated: insight.simulated,
+  }));
+  return { hotLeadCount: unattended.length, hotLeads, readyDrafts };
+}
+
+export interface PageActivity {
+  views: number;
+  clicks: number;
+  leads: number;
+}
+
+/**
+ * Actividad de las páginas públicas en el periodo, separada por tipo de dato (REAL, TEST, DEMO).
+ * Son eventos, no visitantes únicos (no hay cookies), y nunca se suman entre tipos.
+ */
+export async function pageActivity(ctx: TenantContext, range: { from: Date | null; to: Date | null }) {
+  assertCan(ctx, "data:read");
+  const org = { organizationId: ctx.organizationId };
+  const empty = (): PageActivity => ({ views: 0, clicks: 0, leads: 0 });
+  const byOrigin: Record<DataOrigin, PageActivity> = { REAL: empty(), TEST: empty(), DEMO: empty() };
+  const [publishedPages, rows] = await Promise.all([
+    db.salesPage.count({ where: { ...org, status: "PUBLISHED" } }),
+    db.analyticsEvent.groupBy({
+      by: ["type", "dataOrigin"],
+      where: {
+        ...org,
+        type: { in: Object.values(EVENT) },
+        occurredAt: { ...(range.from ? { gte: range.from } : {}), ...(range.to ? { lt: range.to } : {}) },
+      },
+      _count: { _all: true },
+    }),
+  ]);
+  for (const row of rows) {
+    const stats = byOrigin[row.dataOrigin];
+    if (row.type === EVENT.view) stats.views = row._count._all;
+    else if (row.type === EVENT.click) stats.clicks = row._count._all;
+    else if (row.type === EVENT.lead) stats.leads = row._count._all;
+  }
+  return { publishedPages, byOrigin };
 }

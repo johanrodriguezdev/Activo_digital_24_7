@@ -5,10 +5,11 @@ import { assertCan, can, type TenantContext } from "@/server/permissions";
 /**
  * Centro de avisos de la barra superior: lo que espera a una persona. Se calcula al vuelo a partir de
  * datos guardados (no hay tabla de notificaciones ni nada «leído»): aprobaciones pendientes, flujos de
- * IA detenidos o en espera, conversaciones reales escaladas y seguimientos vencidos. Solo lectura.
+ * IA detenidos o en espera, conversaciones reales escaladas, mensajes que el agente comercial dejó
+ * redactados y seguimientos vencidos. Solo lectura.
  */
 
-export type NotificationKind = "approval" | "flow" | "conversation" | "task";
+export type NotificationKind = "approval" | "flow" | "conversation" | "draft" | "task";
 
 export interface NotificationItem {
   id: string;
@@ -46,7 +47,16 @@ export async function listNotifications(ctx: TenantContext, now = new Date()): P
   assertCan(ctx, "data:read");
   const org = { organizationId: ctx.organizationId };
   const decides = can(ctx, "approvals:decide");
-  const [approvals, approvalCount, flows, flowCount, conversations, conversationCount, tasks, taskCount] = await Promise.all([
+  // Borradores del agente comercial aún sin vencer (los vencidos ya salen como seguimiento vencido).
+  const draftWhere = {
+    ...org,
+    status: "OPEN" as const,
+    createdByType: "AGENT" as const,
+    agentRunId: { not: null },
+    lead: { is: { dataOrigin: "REAL" as const } },
+    OR: [{ dueAt: null }, { dueAt: { gte: now } }],
+  };
+  const [approvals, approvalCount, flows, flowCount, conversations, conversationCount, drafts, draftCount, tasks, taskCount] = await Promise.all([
     db.approval.findMany({ where: { ...org, status: "PENDING" }, orderBy: { createdAt: "desc" }, take: PER_KIND, select: { id: true, summary: true, riskLevel: true, createdAt: true } }),
     db.approval.count({ where: { ...org, status: "PENDING" } }),
     db.salesPageFlow.findMany({
@@ -64,6 +74,13 @@ export async function listNotifications(ctx: TenantContext, now = new Date()): P
       select: { id: true, escalationNote: true, updatedAt: true, contact: { select: { firstName: true, lastName: true } } },
     }),
     db.conversation.count({ where: { ...org, status: "ESCALATED", dataOrigin: "REAL" } }),
+    db.crmTask.findMany({
+      where: draftWhere,
+      orderBy: { createdAt: "desc" },
+      take: PER_KIND,
+      select: { id: true, leadId: true, createdAt: true, lead: { select: { title: true, contact: { select: { firstName: true, lastName: true } } } } },
+    }),
+    db.crmTask.count({ where: draftWhere }),
     db.crmTask.findMany({
       where: { ...org, status: "OPEN", dueAt: { lt: now } },
       orderBy: { dueAt: "asc" },
@@ -106,6 +123,16 @@ export async function listNotifications(ctx: TenantContext, now = new Date()): P
       at: c.updatedAt,
       urgent: true,
     })),
+    ...drafts.map((d) => ({
+      id: `draft:${d.id}`,
+      kind: "draft" as const,
+      title: "Mensaje listo para enviar",
+      detail: d.lead ? `${[d.lead.contact.firstName, d.lead.contact.lastName].filter(Boolean).join(" ")} · ${d.lead.title}`.slice(0, 160) : "Borrador del agente comercial",
+      href: d.leadId ? `/prospectos/${d.leadId}` : "/prospectos/tareas",
+      when: relativeTime(d.createdAt, now),
+      at: d.createdAt,
+      urgent: false,
+    })),
     ...tasks.map((t) => ({
       id: `task:${t.id}`,
       kind: "task" as const,
@@ -118,5 +145,5 @@ export async function listNotifications(ctx: TenantContext, now = new Date()): P
     })),
   ];
   items.sort((a, b) => Number(b.urgent) - Number(a.urgent) || b.at.getTime() - a.at.getTime());
-  return { total: approvalCount + flowCount + conversationCount + taskCount, items: items.slice(0, MAX_ITEMS) };
+  return { total: approvalCount + flowCount + conversationCount + draftCount + taskCount, items: items.slice(0, MAX_ITEMS) };
 }

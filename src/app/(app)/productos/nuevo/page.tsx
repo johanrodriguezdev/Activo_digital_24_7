@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Card, PageHeader } from "@/components/ui";
+import { PageHeader } from "@/components/ui";
 import { listSupplierOptions } from "@/server/modules/suppliers/service";
 import { requireTenant } from "@/server/tenancy";
 import { createProductAction } from "../actions";
@@ -13,9 +13,7 @@ export default async function NewProductPage() {
   return (
     <>
       <PageHeader back={{ href: "/productos", label: "Productos" }} title="Nuevo producto" description="Registra costes reales: el sistema no estima costes que no hayas indicado." />
-      <Card>
-        <ProductForm action={createProductAction} suppliers={suppliers} defaultCurrency={tenant.organization.currency} submitLabel="Crear producto" cancelHref="/productos" />
-      </Card>
+      <ProductForm action={createProductAction} suppliers={suppliers} defaultCurrency={tenant.organization.currency} submitLabel="Crear producto" cancelHref="/productos" />
     </>
   );
 }

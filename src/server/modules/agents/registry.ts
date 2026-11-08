@@ -6,6 +6,7 @@ import { funnelPlanner } from "./definitions/funnel-plan";
 import { marketResearcher, opportunityAnalyst } from "./definitions/research";
 import { resultsAnalyst } from "./definitions/analytics";
 import { followupAssistant, salesAssistant } from "./definitions/sales";
+import { leadQualifier } from "./definitions/lead-qualifier";
 import type { AgentDefinition, AgentKey } from "./types";
 
 /** Agentes que llaman a un modelo. El coordinador no está aquí: ejecuta flujos fijos de estos agentes. */
@@ -18,6 +19,7 @@ export const AGENTS = {
   "page-designer": pageDesigner,
   "claims-reviewer": claimsReviewer,
   "campaign-assistant": campaignAssistant,
+  "lead-qualifier": leadQualifier,
   "sales-assistant": salesAssistant,
   "followup-assistant": followupAssistant,
   "results-analyst": resultsAnalyst,

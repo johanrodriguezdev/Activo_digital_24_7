@@ -23,7 +23,7 @@ Leyenda: ✅ hecho y verificado (con pruebas automáticas o comprobado en el ser
 ## Etapa 3 (semanas 5–6): agentes y contenido
 - ✅ Interfaz común de modelos y proveedor simulado
 - ✅ Proveedores compatibles con OpenAI y Anthropic (SDK oficial). Probados con adaptadores falsos, **no contra las API reales**: no hay claves configuradas.
-- 🟡 Nueve agentes (ocho de modelo y el coordinador). Falta conectar el analista de resultados a Analítica.
+- ✅ Nueve agentes (ocho de modelo y el coordinador). El analista de resultados está conectado a Analítica («Interpretación con IA» en /analitica).
 - ✅ Historial de ejecuciones, consumo, tarifas y límites
 - ✅ Páginas de venta con plantilla, vista previa y publicación
 

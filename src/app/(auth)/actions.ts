@@ -6,7 +6,8 @@ import { z } from "zod";
 import { isAPIError } from "better-auth/api";
 import { auth, PASSWORD_MIN_LENGTH } from "@/server/auth";
 import { formToObject, formValues, type ActionState } from "@/server/actions";
-import { ValidationError } from "@/server/errors";
+import { DATABASE_UNAVAILABLE_MESSAGE, isDatabaseUnavailable, ValidationError } from "@/server/errors";
+import { safeNext } from "./safe-next";
 
 const signUpSchema = z.object({
   name: z.string({ error: "Escribe tu nombre." }).trim().min(2, "Escribe tu nombre.").max(80),
@@ -21,12 +22,6 @@ const signInSchema = z.object({
   email: z.email({ error: "Escribe un email válido." }).trim().toLowerCase().max(254),
   password: z.string({ error: "Escribe tu contraseña." }).min(1, "Escribe tu contraseña.").max(128),
 });
-
-/** Solo se permiten redirecciones internas tras iniciar sesión (evita open redirect). */
-function safeNext(value: FormDataEntryValue | null): string {
-  const next = typeof value === "string" ? value : "";
-  return next.startsWith("/") && !next.startsWith("//") && !next.startsWith("/\\") ? next : "/dashboard";
-}
 
 function invalid(formData: FormData, error: z.ZodError): ActionState {
   const err = ValidationError.fromZod(error);
@@ -57,6 +52,7 @@ export async function signUpAction(_prev: ActionState, formData: FormData): Prom
       };
     }
     console.error("[signup]", error);
+    if (isDatabaseUnavailable(error)) return { ok: false, message: DATABASE_UNAVAILABLE_MESSAGE, values };
     return { ok: false, message: "No se pudo crear la cuenta. Inténtalo de nuevo.", values };
   }
   redirect("/dashboard");
@@ -75,6 +71,7 @@ export async function signInAction(_prev: ActionState, formData: FormData): Prom
       return { ok: false, message: limited ? "Demasiados intentos. Espera un minuto." : "Email o contraseña incorrectos.", values };
     }
     console.error("[signin]", error);
+    if (isDatabaseUnavailable(error)) return { ok: false, message: DATABASE_UNAVAILABLE_MESSAGE, values };
     return { ok: false, message: "No se pudo iniciar sesión. Inténtalo de nuevo.", values };
   }
   redirect(safeNext(formData.get("next")));

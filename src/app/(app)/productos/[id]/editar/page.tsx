@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Card, LinkButton, Notice, PageHeader } from "@/components/ui";
+import { LinkButton, Notice, PageHeader } from "@/components/ui";
 import { orNotFound } from "@/server/pages";
 import { getProduct } from "@/server/modules/products/service";
 import { listSupplierOptions } from "@/server/modules/suppliers/service";
@@ -37,8 +37,7 @@ export default async function EditProductPage({ params }: { params: Promise<{ id
   return (
     <>
       <PageHeader back={back} title="Editar producto" description="Los cambios de precio y costes quedan en el historial." />
-      <Card>
-        <ProductForm
+      <ProductForm
           action={updateProductAction.bind(null, product.id)}
           product={product}
           suppliers={suppliers}
@@ -46,7 +45,6 @@ export default async function EditProductPage({ params }: { params: Promise<{ id
           submitLabel="Guardar cambios"
           cancelHref={back.href}
         />
-      </Card>
     </>
   );
 }

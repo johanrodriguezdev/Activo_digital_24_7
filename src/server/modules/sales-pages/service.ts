@@ -120,6 +120,19 @@ export function nextFunnelStep(page: Pick<SalesPageDetail, "id" | "funnel">) {
   return index >= 0 ? (pages[index + 1] ?? null) : null;
 }
 
+const FUNNEL_STEP_LABEL: Record<SalesPageKind, string> = { OPTIN: "Registro", SALES: "Oferta", THANK_YOU: "Confirmación" };
+
+/**
+ * Pasos del embudo para orientar al visitante («Registro → Oferta → Confirmación»), o null si la página no
+ * está en un embudo de varios pasos. Con `publishedOnly`, solo los pasos que un visitante puede ver.
+ */
+export function funnelStepsOf(page: Pick<SalesPageDetail, "id" | "funnel">, options: { publishedOnly?: boolean } = {}) {
+  if (!page.funnel || page.funnel.archivedAt) return null;
+  const pages = page.funnel.pages.filter((p) => p.id === page.id || !options.publishedOnly || p.status === "PUBLISHED");
+  if (pages.length < 2) return null;
+  return pages.map((p) => ({ label: FUNNEL_STEP_LABEL[p.kind], current: p.id === page.id }));
+}
+
 /** Datos aprobados de la oferta que se muestran en la página (precio con 2 decimales para comparar importes). */
 export function approvedOfferFacts(offer: PageRow["offer"]): (OfferFacts & { archived: boolean }) | null {
   if (!offer?.currentVersion) return null;
@@ -861,6 +874,8 @@ export interface PublicSalesPage {
   offer: OfferFacts | null;
   /** Ruta pública del siguiente paso publicado del embudo, o null. */
   nextStepPath: string | null;
+  /** Pasos publicados del embudo, para la cabecera de la página. */
+  funnelSteps: { label: string; current: boolean }[] | null;
   sections: { id: string; type: SectionType; content: SectionContent }[];
 }
 
@@ -903,6 +918,7 @@ export async function getPublishedPage(orgSlug: string, pageSlug: string): Promi
     seo: { title: page.seoTitle, description: page.seoDescription, image: page.ogImageUrl },
     offer: offer ? { ...offer, price: page.offer!.currentVersion!.price.toString() } : null,
     nextStepPath: next && next.status === "PUBLISHED" && !page.funnel?.archivedAt ? publicPagePath(orgSlug, next.slug) : null,
+    funnelSteps: funnelStepsOf(page, { publishedOnly: true }),
     sections: page.sections.filter((s) => s.enabled).map((s) => ({ id: s.id, type: s.type, content: s.content })),
   };
 }

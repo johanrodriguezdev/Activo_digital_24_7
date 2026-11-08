@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CalendarClock, CalendarPlus, Sparkles, Workflow } from "lucide-react";
+import { Bot, CalendarClock, CalendarPlus, Sparkles, Workflow } from "lucide-react";
 import { ActionForm, SelectField, SubmitButton, TextField } from "@/components/form";
 import { Badge, Card, EmptyState, JobResultSummary, Notice, PageHeader, SimulatedBadge, Stat, Table, Td, Th, type Tone } from "@/components/ui";
 import { formatDateTime, formatNumber } from "@/lib/format";
@@ -16,6 +16,7 @@ import {
   createScheduleAction,
   deleteScheduleAction,
   enqueueFollowupsAction,
+  enqueueSalesAgentAction,
   retryJobAction,
   runScheduleNowAction,
   toggleScheduleAction,
@@ -70,6 +71,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
   const manage = can(tenant, "jobs:manage");
   const canRunAi = can(tenant, "ai:run") && can(tenant, "data:write");
   const now = checkedAt.getTime();
+  const salesAgentSchedule = schedules.find((s) => s.jobType === "crm.qualify-leads");
 
   return (
     <>
@@ -131,6 +133,34 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
         </div>
 
         <div className="flex flex-col gap-4">
+          {canRunAi || manage ? (
+            <Card icon={Bot} title="Agente comercial"
+              description="Clasifica a cada comprador nuevo o con actividad (caliente, tibio o frío) y deja redactado el mensaje para los calientes y tibios. No envía nada: tú revisas y envías desde la ficha del prospecto.">
+              <div className="flex flex-col gap-3">
+                {salesAgentSchedule ? (
+                  <p className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
+                    <Badge dot tone={salesAgentSchedule.enabled ? "green" : "gray"}>{salesAgentSchedule.enabled ? "Trabajando" : "Pausado"}</Badge>
+                    {intervalLabel(salesAgentSchedule.intervalMinutes)}{salesAgentSchedule.enabled ? ` · próxima: ${formatDateTime(salesAgentSchedule.nextRunAt)}` : ""}
+                  </p>
+                ) : manage ? (
+                  <ActionForm action={createScheduleAction} className="flex flex-col gap-3">
+                    <input type="hidden" name="name" value="Agente comercial" />
+                    <input type="hidden" name="jobType" value="crm.qualify-leads" />
+                    <input type="hidden" name="maxLeads" value="10" />
+                    <SelectField name="intervalMinutes" label="Revisar compradores" defaultValue="60" options={INTERVALS} />
+                    <div className="flex justify-end"><SubmitButton>Activar agente comercial</SubmitButton></div>
+                  </ActionForm>
+                ) : <p className="text-sm text-slate-500">Pide a un administrador que lo active.</p>}
+                {canRunAi ? (
+                  <ActionForm action={enqueueSalesAgentAction} className="flex justify-end border-t border-slate-100 pt-3">
+                    <input type="hidden" name="maxLeads" value="20" />
+                    <SubmitButton variant="secondary" size="sm">Clasificar pendientes ahora</SubmitButton>
+                  </ActionForm>
+                ) : null}
+              </div>
+            </Card>
+          ) : null}
+
           {canRunAi ? (
             <Card icon={Sparkles} title="Sugerir seguimientos ahora">
               <ActionForm action={enqueueFollowupsAction} className="flex flex-col gap-3">
@@ -174,7 +204,7 @@ export default async function JobsPage({ searchParams }: { searchParams: Promise
             <Card icon={CalendarPlus} title="Nueva programación">
               <ActionForm action={createScheduleAction} className="flex flex-col gap-3">
                 <TextField name="name" label="Nombre" defaultValue="Seguimientos diarios" maxLength={120} required />
-                <SelectField name="jobType" label="Tarea" defaultValue="crm.suggest-followups" options={schedulableJobTypes().map((t) => ({ value: t.type, label: t.label }))} hint={schedulableJobTypes()[0]?.description} />
+                <SelectField name="jobType" label="Tarea" defaultValue="crm.suggest-followups" options={schedulableJobTypes().map((t) => ({ value: t.type, label: t.label }))} hint={schedulableJobTypes().find((t) => t.type === "crm.suggest-followups")?.description} />
                 <SelectField name="intervalMinutes" label="Frecuencia" defaultValue="1440" options={INTERVALS} />
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <TextField name="maxLeads" label="Máximo de prospectos por ejecución" type="number" min={1} max={20} defaultValue="5" />

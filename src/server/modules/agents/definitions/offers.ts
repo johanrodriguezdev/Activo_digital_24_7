@@ -54,7 +54,7 @@ No propongas garantías, descuentos, bonos ni urgencia («solo hoy», «últimas
 const SECTION_TYPES = Object.values(SectionType);
 
 /** Secciones cuyo contenido principal es una lista (una línea por elemento). */
-const LIST_SECTIONS: readonly SectionType[] = ["BENEFITS", "FEATURES", "STEPS", "FAQ"];
+const LIST_SECTIONS: readonly SectionType[] = ["VALUE_PROPOSITION", "BENEFITS", "FEATURES", "STEPS", "FAQ"];
 /** Secciones con botón: el copywriter propone el texto, nunca el enlace. */
 const BUTTON_SECTIONS: readonly SectionType[] = ["HERO", "PRICING", "CTA", "LEAD_FORM"];
 
@@ -98,7 +98,7 @@ export const copywriter = defineAgent({
       reason: z.string().max(200),
     })).max(10).default([]),
   }),
-  promptVersion: 6,
+  promptVersion: 7,
   systemPrompt: `${BUSINESS_CONTEXT}
 
 ## Tu rol
@@ -120,7 +120,8 @@ Eres copywriter de respuesta directa especializado en páginas de venta para peq
 Escribe el texto de cada sección solicitada para una página web.
 Tipo de página (pageKind): SALES es una página de venta; OPTIN pide los datos de contacto a cambio de un recurso o una inscripción; THANK_YOU confirma un registro o una compra y explica los próximos pasos.
 Si recibes funnel, la página es el paso step de totalSteps de un embudo. Mantén la coherencia con él: los botones llevan al siguiente paso (nextKind, nextTitle), así que su texto debe anticiparlo; una página THANK_YOU tras un SALES confirma un pedido, y tras un OPTIN confirma un registro. Si nextKind es null, no prometas un paso más.
-Para cada sección devuelve title y body. En BENEFITS, FEATURES y STEPS devuelve además items: de 3 a 6 elementos breves, uno por línea. En FAQ, items lleva de 3 a 5 elementos con el formato «Pregunta | Respuesta», y las respuestas solo usan datos registrados. En HERO, PRICING, CTA y LEAD_FORM devuelve ctaLabel, el texto del botón (máximo 5 palabras; en PRICING, un botón de compra). No escribas enlaces ni URL.
+La página es un embudo de conversión: cada sección mueve al lector un paso hacia la compra o el registro (problema que reconoce → solución → beneficios → cómo funciona → qué recibe → precio → dudas → acción).
+Para cada sección devuelve title y body. En VALUE_PROPOSITION (el problema) el title es una pregunta con la que el lector se identifica, el body presenta el producto como salida y items lleva de 3 a 4 situaciones concretas que vive el lector antes de comprar (sin cifras ni promesas). En BENEFITS, FEATURES y STEPS devuelve además items: de 3 a 6 elementos breves, uno por línea. En FAQ, items lleva de 3 a 5 elementos con el formato «Pregunta | Respuesta», y las respuestas solo usan datos registrados. En HERO, PRICING, CTA y LEAD_FORM devuelve ctaLabel, el texto del botón (máximo 5 palabras; en PRICING, un botón de compra). No escribas enlaces ni URL.
 Usa solo los hechos del producto y de la oferta. La sección PRICING debe usar el precio exacto registrado; si no hay oferta, no menciones precios. La sección TERMS solo resume las condiciones registradas; si no hay, indica que las condiciones se publicarán antes de la venta.
 Menciona una garantía solo si la oferta tiene una registrada, con sus términos literales. No uses corchetes ni dejes huecos por rellenar.
 Si para completar una sección falta un dato operativo que no está registrado (plazo de entrega o de respuesta, zonas de envío, formato o duración del servicio, canal por el que se contactará a la persona), escribe un valor estimado prudente y habitual para ese tipo de producto y decláralo en estimates: sectionType, value (el dato estimado tal como aparece en el texto) y reason (por qué lo estimas). Si el producto registra plazos o lugar de envío, usa esos datos y no estimes.
@@ -142,6 +143,7 @@ Nunca estimes ni inventes precios, descuentos, garantías, bonos, testimonios, o
           : "Texto de ejemplo generado por el proveedor simulado. Sustitúyelo o genera con un proveedor real.",
         items: !LIST_SECTIONS.includes(type) ? []
           : type === "FAQ" ? (estimate ? [`¿Cuánto tarda el envío? | Entrega ${estimate.value}.`] : ["¿Pregunta de ejemplo (simulada)? | Respuesta de ejemplo (simulada)."])
+          : type === "VALUE_PROPOSITION" ? ["Situación de ejemplo 1 (simulada)", "Situación de ejemplo 2 (simulada)", "Situación de ejemplo 3 (simulada)"]
           : (type === "BENEFITS" && input.product.benefits.length ? input.product.benefits : type === "FEATURES" && input.product.features.length ? input.product.features : ["Elemento de ejemplo 1 (simulado)", "Elemento de ejemplo 2 (simulado)"]).slice(0, 6),
         ctaLabel: !BUTTON_SECTIONS.includes(type) ? ""
           : type === "PRICING" ? "Comprar ahora"

@@ -1,7 +1,9 @@
+import clsx from "clsx";
 import Link from "next/link";
-import { ChevronRight, FileText, ListChecks } from "lucide-react";
+import { ChevronRight, CircleAlert, FileText } from "lucide-react";
+import type { ReactNode } from "react";
 import { ActionForm, SelectField, SubmitButton } from "@/components/form";
-import { Badge, Card, DescriptionList, ICON_STROKE, Notice, Stat } from "@/components/ui";
+import { Badge, ICON_STROKE, Notice } from "@/components/ui";
 import { formatMoney, formatPercent } from "@/lib/format";
 import { label, optionsOf } from "@/lib/labels";
 import { dec } from "@/lib/money";
@@ -22,67 +24,81 @@ export function SummaryTab({ overview, funnels, canWrite }: { overview: ProductO
 
   return (
     <>
-      <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <Stat label="Precio" value={formatMoney(product.price, product.currency)} />
-        <Stat label="Coste variable" value={formatMoney(economics.variableCost, product.currency)} hint="Coste + envío + otros" />
-        <Stat
-          label="Margen unitario"
-          value={formatMoney(economics.unitMargin, product.currency)}
-          hint={`${formatPercent(economics.marginRatio)} del precio`}
-          tone={economics.sellsAtLoss ? "danger" : "default"}
-        />
-        <Stat
-          label="Margen tras anuncios"
-          value={profit.marginAfterAds === null ? <span className="text-xl/8 text-slate-500 italic sm:text-[length:inherit]">desconocido</span> : formatMoney(profit.marginAfterAds, product.currency)}
-          hint={profit.marginAfterAds === null ? missingText(profit.missing) : `${formatPercent(profit.marginAfterAdsRatio)} del precio`}
-          tone={afterAdsNegative ? "danger" : "default"}
-        />
-        <div className="col-span-2 lg:col-span-1">
-          <Stat
+      {/* Una sola franja de cifras en lugar de cinco tarjetas iguales; el precio manda. */}
+      <section aria-label="Cifras del producto" className="surface mb-6">
+        <dl className="grid grid-cols-2 lg:grid-cols-[1.25fr_repeat(4,minmax(0,1fr))]">
+          <KeyFigure label="Precio" value={formatMoney(product.price, product.currency)} primary className="col-span-2 border-b border-line lg:col-span-1 lg:border-r lg:border-b-0" />
+          <KeyFigure label="Coste variable" value={formatMoney(economics.variableCost, product.currency)} note="Coste + envío + otros" className="border-r border-b border-line lg:border-b-0" />
+          <KeyFigure
+            label="Margen unitario"
+            value={formatMoney(economics.unitMargin, product.currency)}
+            note={`${formatPercent(economics.marginRatio)} del precio`}
+            danger={economics.sellsAtLoss}
+            className="border-b border-line lg:border-r lg:border-b-0"
+          />
+          <KeyFigure
+            label="Margen tras anuncios"
+            value={profit.marginAfterAds === null ? <span className="font-normal text-slate-500 italic">desconocido</span> : formatMoney(profit.marginAfterAds, product.currency)}
+            note={profit.marginAfterAds === null ? missingText(profit.missing) : `${formatPercent(profit.marginAfterAdsRatio)} del precio`}
+            danger={afterAdsNegative}
+            className="border-r border-line"
+          />
+          <KeyFigure
             label="Disponibilidad"
             value={label("availability", product.availability)}
-            hint={product.stockQuantity !== null ? `Stock: ${product.stockQuantity}` : "Stock: —"}
+            note={product.stockQuantity !== null ? `Stock: ${product.stockQuantity}` : "Stock: —"}
           />
-        </div>
-      </div>
+        </dl>
+      </section>
 
       <SummaryNotices overview={overview} lowVariants={lowVariants} editPrice={editPrice} supplierHref={tabHref(product.id, "proveedor")} />
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-        <div className="flex flex-col gap-6 xl:col-span-2">
-          <Card title="Descripción" icon={FileText}>
-            <DescriptionList
-              items={[
-                { term: "Descripción", value: product.description || "—", wide: true },
-                { term: "Público objetivo", value: product.targetAudience || "—", wide: true },
-              ]}
-            />
-          </Card>
-          <Card title="Características y beneficios" icon={ListChecks}>
+        <section aria-labelledby="ficha-producto" className="surface h-fit xl:col-span-2">
+          <header className="flex items-center gap-3 px-5 pt-4.5 sm:px-6">
+            <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600">
+              <FileText className="h-4 w-4" strokeWidth={ICON_STROKE} />
+            </span>
+            <h2 id="ficha-producto" className="text-[15px]/6 font-medium text-slate-900">Qué vendes</h2>
+          </header>
+          <div className="flex flex-col gap-5 px-5 pt-4 pb-5 sm:px-6">
+            <TextBlock title="Descripción" text={product.description} />
+            <TextBlock title="Público objetivo" text={product.targetAudience} />
+          </div>
+          <div className="border-t border-line px-5 py-5 sm:px-6">
             {features.length === 0 && benefits.length === 0 ? (
-              <p className="text-sm/5 text-slate-500">Sin características registradas.</p>
+              <>
+                <h3 className="text-xs/5 font-medium text-slate-500">Características y beneficios</h3>
+                <p className="mt-1 text-sm/5 text-slate-500">Sin características registradas.</p>
+              </>
             ) : (
               <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
                 <FeatureList title="Características" items={features.map((f) => ({ id: f.id, text: f.text }))} />
                 <FeatureList title="Beneficios" items={benefits.map((f) => ({ id: f.id, text: f.text }))} />
               </div>
             )}
-          </Card>
-        </div>
-        <div className="flex flex-col gap-6">
-          <Card title="Estado">
-            {canWrite ? (
-              <ActionForm action={setProductStatusAction.bind(null, product.id)} className="flex items-end gap-2">
-                <SelectField name="status" label="Cambiar estado" options={optionsOf("productStatus")} defaultValue={product.status} className="min-w-0 flex-1" />
-                <SubmitButton variant="secondary">Aplicar</SubmitButton>
-              </ActionForm>
-            ) : (
-              <Badge dot tone={product.status === "ACTIVE" ? "green" : "gray"}>{label("productStatus", product.status)}</Badge>
-            )}
-          </Card>
+          </div>
+        </section>
+
+        {/* Estado y embudos comparten una tarjeta lateral: son datos secundarios de la ficha. */}
+        <section aria-labelledby="estado-producto" className="surface h-fit">
+          <div className="px-5 py-4.5">
+            <h2 id="estado-producto" className="text-[15px]/6 font-medium text-slate-900">Estado</h2>
+            <div className="mt-3">
+              {canWrite ? (
+                <ActionForm action={setProductStatusAction.bind(null, product.id)} className="flex items-end gap-2">
+                  <SelectField name="status" label="Cambiar estado" options={optionsOf("productStatus")} defaultValue={product.status} className="min-w-0 flex-1" />
+                  <SubmitButton variant="secondary">Aplicar</SubmitButton>
+                </ActionForm>
+              ) : (
+                <Badge dot tone={product.status === "ACTIVE" ? "green" : "gray"}>{label("productStatus", product.status)}</Badge>
+              )}
+            </div>
+          </div>
           {funnels.length ? (
-            <Card title="Embudos de este producto">
-              <ul className="-my-2 divide-y divide-slate-200/80">
+            <div className="border-t border-line px-5 py-4.5">
+              <h2 className="text-[15px]/6 font-medium text-slate-900">Embudos de este producto</h2>
+              <ul className="mt-2 -mb-2 divide-y divide-slate-200/80">
                 {funnels.map((f) => (
                   <li key={f.id}>
                     <Link href={`/embudos/${f.id}`} className="group -mx-2 flex items-center gap-3 rounded-md px-2 py-2.5 transition-colors hover:bg-slate-50">
@@ -97,24 +113,51 @@ export function SummaryTab({ overview, funnels, canWrite }: { overview: ProductO
                   </li>
                 ))}
               </ul>
-            </Card>
+            </div>
           ) : null}
-        </div>
+        </section>
       </div>
     </>
+  );
+}
+
+/** Cifra de la franja superior: etiqueta pequeña, valor y nota. El precio va algo más grande. */
+function KeyFigure({ label: term, value, note, primary = false, danger = false, className }: {
+  label: string; value: ReactNode; note?: ReactNode; primary?: boolean; danger?: boolean; className?: string;
+}) {
+  return (
+    <div className={clsx("min-w-0 px-5 py-4", className)}>
+      <dt className="flex items-center gap-1.5 text-xs/5 text-slate-500">
+        {danger ? <CircleAlert className="h-3.5 w-3.5 text-red-600" strokeWidth={ICON_STROKE} aria-hidden /> : null}
+        {term}
+      </dt>
+      <dd className={clsx("mt-1 font-medium tracking-[-0.01em] tabular-nums", primary ? "text-[28px]/9" : "text-xl/7", danger ? "text-red-700" : "text-slate-900")}>
+        {value}
+      </dd>
+      {note ? <dd className="mt-0.5 text-xs/5 text-pretty text-slate-500">{note}</dd> : null}
+    </div>
+  );
+}
+
+function TextBlock({ title, text }: { title: string; text: string | null }) {
+  return (
+    <div>
+      <h3 className="text-xs/5 font-medium text-slate-500">{title}</h3>
+      <p className="mt-1 max-w-prose text-sm/6 text-pretty whitespace-pre-line text-slate-700">{text || "—"}</p>
+    </div>
   );
 }
 
 function FeatureList({ title, items }: { title: string; items: { id: string; text: string }[] }) {
   return (
     <div>
-      <h3 className="text-sm/5 font-semibold text-slate-900">{title}</h3>
+      <h3 className="text-xs/5 font-medium text-slate-500">{title}</h3>
       {items.length ? (
-        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm/6 text-slate-700">
+        <ul className="mt-1.5 list-disc space-y-1 pl-5 text-sm/6 text-slate-700 marker:text-brand-300">
           {items.map((item) => <li key={item.id}>{item.text}</li>)}
         </ul>
       ) : (
-        <p className="mt-2 text-sm/5 text-slate-500">—</p>
+        <p className="mt-1.5 text-sm/5 text-slate-500">—</p>
       )}
     </div>
   );

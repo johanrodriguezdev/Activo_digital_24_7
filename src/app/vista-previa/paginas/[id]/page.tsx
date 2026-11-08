@@ -5,7 +5,7 @@ import { SalesPageView } from "@/components/sales-page-view";
 import { label } from "@/lib/labels";
 import { NotFoundError } from "@/server/errors";
 import { THEMES } from "@/server/modules/sales-pages/design";
-import { getSalesPage, pagePublishProblems } from "@/server/modules/sales-pages/service";
+import { funnelStepsOf, getSalesPage, pagePublishProblems } from "@/server/modules/sales-pages/service";
 import { requireTenant } from "@/server/tenancy";
 
 // Vista completa de una página (también en borrador), a pantalla completa y sin el menú de la app.
@@ -40,6 +40,9 @@ export default async function FullPreviewPage({ params }: { params: Promise<{ id
         title={page.title}
         offer={offer}
         design={page.design}
+        kind={page.kind}
+        brand={page.organization.name}
+        funnelSteps={funnelStepsOf(page)}
         privacyPolicyUrl={page.organization.privacyPolicyUrl}
         sections={page.sections.filter((s) => s.enabled)}
         stickyCta

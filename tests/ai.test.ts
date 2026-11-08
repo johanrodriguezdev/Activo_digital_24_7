@@ -66,6 +66,15 @@ describe("límites de presupuesto", () => {
   });
 });
 
+const QUALIFIER_INPUT = {
+  contact: { name: "Ana", source: "WEB_FORM", sourceDetail: "Página «Café»", notes: null, hasEmail: true, hasPhone: false },
+  allowedChannels: [] as string[],
+  lead: { title: "Ana · Café", stage: "NEW", ageDays: 30, estimatedValue: null, currency: "COP", productName: null, productPrice: null, offerHeadline: null },
+  interactions: [],
+  customerMessages: [],
+  ordersCount: 0,
+};
+
 describe("proveedor simulado y reglas de agentes", () => {
   it("marca la salida como simulada y la valida con el esquema", async () => {
     const result = await mockProvider.generate({ model: "mock", system: "s", messages: [{ role: "user", content: "hola" }], schema: z.object({ a: z.number() }), maxOutputTokens: 10, timeoutMs: 10, mock: () => ({ a: 1 }) });
@@ -85,6 +94,7 @@ describe("proveedor simulado y reglas de agentes", () => {
       "campaign-assistant": { campaign: { name: "Lanzamiento Café", objective: "Ventas", channel: "META" }, offer: { headline: "Café", price: "30000", currency: "COP" }, kinds: ["AD"] },
       "sales-assistant": { offer: { headline: "Café", price: "30000", currency: "COP" }, conversation: [{ role: "CUSTOMER", content: "¿Cuánto cuesta?" }] },
       "followup-assistant": { contactName: "Ana", stage: "CONTACTED", lastInteractions: [], allowedChannels: [] },
+      "lead-qualifier": QUALIFIER_INPUT,
       "results-analyst": { period: "2026-10", currency: "COP", metrics: [{ key: "revenue", label: "Ingresos", value: "100", origin: "REAL" }, { key: "cac", label: "CAC", value: null, origin: "REAL" }] },
     };
     for (const [key, agent] of Object.entries(AGENTS)) {
@@ -92,6 +102,32 @@ describe("proveedor simulado y reglas de agentes", () => {
       const output = agent.outputSchema.parse((agent.mock as (i: unknown) => unknown)(input));
       expect((agent.check as ((o: unknown, i: unknown) => string[]) | undefined)?.(output, input) ?? [], key).toEqual([]);
     }
+  });
+
+  it("el clasificador puntúa con las señales registradas y nunca propone contactar sin consentimiento", () => {
+    const agent = AGENTS["lead-qualifier"];
+    const cold = agent.inputSchema.parse(QUALIFIER_INPUT);
+    const coldOut = agent.mock(cold);
+    expect(coldOut.temperature).toBe("COLD");
+    expect(coldOut.nextAction).toMatch(/consentimiento/);
+    expect(coldOut.suggestedStage).toBeNull();
+
+    const hot = agent.inputSchema.parse({
+      ...QUALIFIER_INPUT,
+      allowedChannels: ["WHATSAPP"],
+      lead: { ...QUALIFIER_INPUT.lead, stage: "QUALIFIED", productName: "Café" },
+      customerMessages: [{ date: "2026-10-29", content: "Hola, ¿cuánto cuesta y cómo pago? Lo quiero esta semana" }],
+    });
+    const hotOut = agent.mock(hot);
+    expect(hotOut).toMatchObject({ temperature: "HOT", intent: "BUY_NOW", nextActionInDays: 0 });
+    expect(hotOut.score).toBeGreaterThanOrEqual(70);
+    expect(agent.check?.(hotOut, hot)).toEqual([]);
+    // La temperatura sigue siempre a la puntuación, aunque el modelo diga otra cosa.
+    expect(agent.normalize?.({ ...hotOut, score: 20, temperature: "HOT" }, hot).temperature).toBe("COLD");
+    // Sin consentimiento, proponer escribir por WhatsApp es una infracción.
+    expect(agent.check?.({ ...coldOut, nextAction: "Escribir por WhatsApp hoy" }, cold)).not.toEqual([]);
+    // Nunca se sugiere cerrar la venta: es decisión humana.
+    expect(agent.outputSchema.safeParse({ ...hotOut, suggestedStage: "WON" }).success).toBe(false);
   });
 
   it("el recomendador de embudo solo elige embudos del tipo de producto", () => {

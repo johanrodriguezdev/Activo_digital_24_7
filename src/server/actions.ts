@@ -1,7 +1,7 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { unstable_rethrow } from "next/navigation";
-import { AppError, PolicyError } from "./errors";
+import { AppError, DATABASE_UNAVAILABLE_MESSAGE, isDatabaseUnavailable, PolicyError } from "./errors";
 
 import type { ActionState } from "@/lib/action-state";
 
@@ -54,6 +54,7 @@ export async function runAction(
     }
     const errorId = randomUUID().slice(0, 8);
     console.error(`[action-error ${errorId}]`, error);
+    if (isDatabaseUnavailable(error)) return { ok: false, message: DATABASE_UNAVAILABLE_MESSAGE, values };
     return { ok: false, message: `Ocurrió un error inesperado (ref. ${errorId}). Inténtalo de nuevo.`, values };
   }
 }

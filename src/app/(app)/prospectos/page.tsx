@@ -5,11 +5,13 @@ import { EmptyState, LinkButton, Notice, PageHeader, ResultCount, Table, TableLi
 import { formatDate, formatMoney } from "@/lib/format";
 import { label, optionsOf } from "@/lib/labels";
 import { leadFunnel, listLeads } from "@/server/modules/crm/leads";
+import { leadInsights } from "@/server/modules/crm/qualification";
 import { listMembers } from "@/server/modules/organizations/service";
 import { param } from "@/server/pages";
 import { can } from "@/server/permissions";
 import { requireTenant } from "@/server/tenancy";
 import { isOverdue, LeadStageBadge } from "../contactos/crm-components";
+import { TemperatureBadge } from "./[id]/agent-panel";
 
 export const metadata: Metadata = { title: "Prospectos" };
 
@@ -34,21 +36,32 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     origin: param(params, "origin"),
     overdue: param(params, "overdue") === "1",
   };
-  const [leads, funnel, members] = await Promise.all([
+  const temperature = param(params, "temp");
+  const sortHot = param(params, "sort") === "hot";
+  const [allLeads, funnel, members] = await Promise.all([
     listLeads(tenant, filters),
     leadFunnel(tenant, { origin: filters.origin, ownerId: filters.ownerId }),
     listMembers(tenant),
   ]);
+  // Clasificación del agente comercial: filtra por temperatura y, si se pide, ordena de más a menos caliente.
+  const insights = await leadInsights(tenant, allLeads.map((l) => l.id));
+  const scoreOf = (id: string) => insights.get(id)?.qualification.score ?? -1;
+  let leads = temperature === "NONE"
+    ? allLeads.filter((l) => !insights.has(l.id))
+    : temperature
+      ? allLeads.filter((l) => insights.get(l.id)?.qualification.temperature === temperature)
+      : allLeads;
+  if (sortHot) leads = [...leads].sort((a, b) => scoreOf(b.id) - scoreOf(a.id));
   const memberName = new Map(members.map((m) => [m.user.id, m.user.name || m.user.email]));
   const canWrite = can(tenant, "data:write");
   const showingNonReal = filters.origin && filters.origin !== "REAL";
-  const filtered = Boolean(filters.q || filters.stage || filters.ownerId || filters.overdue);
+  const filtered = Boolean(filters.q || filters.stage || filters.ownerId || filters.overdue || temperature);
 
   return (
     <>
       <PageHeader icon={Target}
         title="Prospectos"
-        description="Oportunidades de venta por etapa. Ganar o perder un prospecto es una decisión humana; los agentes solo sugieren seguimientos."
+        description="Oportunidades de venta por etapa. El agente comercial clasifica a cada comprador y te deja el mensaje redactado; enviar, ganar o perder lo decides tú."
         actions={
           <span className="flex gap-2">
             <LinkButton href="/prospectos/tareas" variant="secondary">Tareas de seguimiento</LinkButton>
@@ -88,7 +101,16 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
           <option value="">Todos los responsables</option>
           {members.map((m) => <option key={m.user.id} value={m.user.id}>{m.user.name || m.user.email}</option>)}
         </select>
-                <label className="flex cursor-pointer items-center gap-2 self-stretch rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700 shadow-xs hover:border-slate-400 has-[:checked]:border-brand-500 has-[:checked]:bg-brand-50 has-[:checked]:text-brand-800"><input type="checkbox" name="overdue" value="1" defaultChecked={filters.overdue} className="h-4 w-4" /> Próxima acción vencida</label>
+        <select name="temp" defaultValue={temperature ?? ""} aria-label="Temperatura" className="field-control">
+          <option value="">Cualquier temperatura</option>
+          {optionsOf("leadTemperature").map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          <option value="NONE">Sin clasificar</option>
+        </select>
+        <select name="sort" defaultValue={sortHot ? "hot" : ""} aria-label="Orden" className="field-control">
+          <option value="">Más recientes primero</option>
+          <option value="hot">Más calientes primero</option>
+        </select>
+        <label className="flex cursor-pointer items-center gap-2 self-stretch rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700 shadow-xs hover:border-slate-400 has-[:checked]:border-brand-500 has-[:checked]:bg-brand-50 has-[:checked]:text-brand-800"><input type="checkbox" name="overdue" value="1" defaultChecked={filters.overdue} className="h-4 w-4" /> Próxima acción vencida</label>
         <button className="btn btn-secondary">Filtrar</button>
       </form>
 
@@ -104,19 +126,21 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
       ) : (
         <Table>
           <thead>
-            <tr><Th>Prospecto</Th><Th hideBelow="sm">Etapa</Th><Th hideBelow="md" className="text-right">Valor estimado</Th><Th>Próxima acción</Th><Th hideBelow="lg">Responsable</Th></tr>
+            <tr><Th>Prospecto</Th><Th hideBelow="sm">Etapa</Th><Th hideBelow="sm">Comprador</Th><Th hideBelow="md" className="text-right">Valor estimado</Th><Th>Próxima acción</Th><Th hideBelow="lg">Responsable</Th></tr>
           </thead>
           <tbody>
             {leads.map((l) => {
+              const q = insights.get(l.id)?.qualification;
               const overdue = isOverdue(l.nextActionAt) && l.stage !== "WON" && l.stage !== "LOST";
               return (
                 <tr key={l.id}>
                   <Td>
                     <TableLink href={`/prospectos/${l.id}`}>{l.title}</TableLink>
                     <span className="mt-0.5 block text-xs/5 text-slate-500">{[l.contact.firstName, l.contact.lastName].filter(Boolean).join(" ")}{l.offer ? ` · ${l.offer.name}` : ""}</span>
-                    <span className="mt-1 flex sm:hidden"><LeadStageBadge stage={l.stage} /></span>
+                    <span className="mt-1 flex flex-wrap gap-1.5 sm:hidden"><LeadStageBadge stage={l.stage} />{q ? <TemperatureBadge temperature={q.temperature} score={q.score} /> : null}</span>
                   </Td>
                   <Td hideBelow="sm"><LeadStageBadge stage={l.stage} /></Td>
+                  <Td hideBelow="sm">{q ? <TemperatureBadge temperature={q.temperature} score={q.score} /> : <span className="text-xs text-slate-400">Sin clasificar</span>}</Td>
                   <Td hideBelow="md" className="text-right tabular-nums">{l.estimatedValue ? formatMoney(l.estimatedValue, l.currency) : <span className="text-slate-400">—</span>}</Td>
                   <Td>
                     {l.nextAction ? <p className="text-pretty">{l.nextAction}</p> : null}

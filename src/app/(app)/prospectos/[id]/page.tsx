@@ -3,17 +3,19 @@ import Link from "next/link";
 import { FormActions, ActionForm, SelectField, SubmitButton, TextField } from "@/components/form";
 import { Card, DescriptionList, Notice, OriginBadge, PageHeader } from "@/components/ui";
 import { formatDate, formatDateTime, formatMoney } from "@/lib/format";
-import { label, optionsOf } from "@/lib/labels";
+import { optionsOf } from "@/lib/labels";
 import { allowedSalesChannels, contactName } from "@/server/modules/crm/contacts";
+import { followupDrafts, getLeadInsight } from "@/server/modules/crm/qualification";
 import { getLead } from "@/server/modules/crm/leads";
 import { orNotFound } from "@/server/pages";
 import { can } from "@/server/permissions";
 import { requireTenant } from "@/server/tenancy";
 import { addInteractionAction } from "../../contactos/actions";
 import { InteractionForm, LeadStageBadge, TaskForm, TaskList, Timeline } from "../../contactos/crm-components";
-import { changeLeadStageAction, createLeadTaskAction, suggestFollowupAction, updateLeadAction } from "../actions";
+import { changeLeadStageAction, createLeadTaskAction, updateLeadAction } from "../actions";
 import { LeadFields } from "../lead-fields";
 import { leadFormOptions } from "../options";
+import { AgentPanel, type DraftTask } from "./agent-panel";
 
 export const metadata: Metadata = { title: "Prospecto" };
 
@@ -27,6 +29,16 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
   const channels = allowedSalesChannels(lead.contact, lead.contact.consents);
   const path = `/prospectos/${lead.id}`;
   const ownerName = options.members.find((m) => m.value === lead.ownerId)?.label;
+  // Mensajes redactados por el agente pendientes de enviar (tareas abiertas con ejecución asociada).
+  const agentTasks = lead.crmTasks.filter((t) => t.status === "OPEN" && t.agentRunId);
+  const [insight, draftsByRun] = await Promise.all([
+    getLeadInsight(tenant, lead.id),
+    followupDrafts(tenant, agentTasks.map((t) => t.agentRunId!)),
+  ]);
+  const drafts: DraftTask[] = agentTasks.flatMap((t) => {
+    const draft = draftsByRun.get(t.agentRunId!);
+    return draft ? [{ id: t.id, dueAt: t.dueAt, draft }] : [];
+  });
 
   return (
     <>
@@ -37,6 +49,11 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
       />
 
       {lead.stage === "LOST" && lead.lostReason ? <div className="mb-4"><Notice tone="red" title="Perdido">{lead.lostReason}</Notice></div> : null}
+
+      <div className="mb-6">
+        <AgentPanel leadId={lead.id} stage={lead.stage} insight={insight} drafts={drafts} canWrite={canWrite} closed={closed}
+          contact={{ firstName: lead.contact.firstName, phone: channels.includes("WHATSAPP") || channels.includes("CALL") ? lead.contact.phone : null, email: channels.includes("EMAIL") ? lead.contact.email : null }} />
+      </div>
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <div className="flex flex-col gap-4">
@@ -68,19 +85,6 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
             <TaskList tasks={lead.crmTasks} returnPath={path} canWrite={canWrite} members={options.members} />
             {canWrite ? <div className="mt-3 border-t border-slate-100 pt-3"><TaskForm action={createLeadTaskAction.bind(null, lead.id)} members={options.members} /></div> : null}
           </Card>
-
-          {canWrite && !closed ? (
-            <Card title="Sugerir seguimiento con IA">
-              <p className="mb-3 text-sm text-slate-600">
-                El asistente propone canal, mensaje y espera usando solo los canales con consentimiento
-                ({channels.length ? channels.map((c) => label("interactionType", c)).join(", ") : "ninguno ahora mismo"}).
-                El resultado se guarda como tarea: <strong>no se envía nada</strong>. Consume presupuesto de IA.
-              </p>
-              <ActionForm action={suggestFollowupAction.bind(null, lead.id)}>
-                <SubmitButton variant="secondary" pendingText="Pensando…">Sugerir siguiente paso</SubmitButton>
-              </ActionForm>
-            </Card>
-          ) : null}
 
           {canWrite ? (
             <Card title="Datos del prospecto">

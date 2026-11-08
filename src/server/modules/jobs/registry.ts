@@ -3,6 +3,7 @@ import { z } from "zod";
 import { db } from "@/server/db";
 import { PolicyError } from "@/server/errors";
 import { suggestFollowup } from "@/server/modules/crm/leads";
+import { leadsToQualify, qualifyLead } from "@/server/modules/crm/qualification";
 import { getFunnel } from "@/server/modules/funnels/service";
 import { analyzeSourcesWithAgent } from "@/server/modules/research/service";
 import { SALES_PAGE_FLOW_TIMEOUT_MS } from "@/server/modules/sales-page-flow/budget";
@@ -80,6 +81,36 @@ const suggestFollowups = defineOrgJob({
       if (task) outcome.tasks += 1;
       else outcome.failed += 1;
       if (result.simulated) outcome.simulated += 1;
+    }
+    return outcome;
+  },
+});
+
+const salesAgent = defineOrgJob({
+  label: "Agente comercial",
+  description: "Clasifica los prospectos reales abiertos que son nuevos o tuvieron actividad (caliente, tibio o frío) y, a los calientes y tibios sin tareas pendientes, les deja un mensaje de seguimiento redactado. No envía mensajes ni cambia etapas: una persona revisa y envía.",
+  payload: z.object({ maxLeads: z.coerce.number().int().min(1).max(20).default(10) }),
+  permission: "ai:run",
+  schedulable: true,
+  defaults: { priority: 1, maxAttempts: 2, timeoutMs: 600_000 },
+  async run(ctx, payload, { signal, now }) {
+    const ids = await leadsToQualify(ctx, payload.maxLeads);
+    const outcome = { considered: ids.length, qualified: 0, hot: 0, drafts: 0, failed: 0, simulated: 0 };
+    for (const id of ids) {
+      if (signal.aborted) break;
+      const { result, qualification } = await qualifyLead(ctx, id, { now });
+      if (result.simulated) outcome.simulated += 1;
+      if (!qualification) {
+        outcome.failed += 1;
+        continue;
+      }
+      outcome.qualified += 1;
+      if (qualification.temperature === "HOT") outcome.hot += 1;
+      if (qualification.temperature === "COLD") continue;
+      const pending = await db.crmTask.count({ where: { organizationId: ctx.organizationId, leadId: id, status: "OPEN", createdByType: "AGENT" } });
+      if (pending > 0 || signal.aborted) continue;
+      const { task } = await suggestFollowup(ctx, id);
+      if (task) outcome.drafts += 1;
     }
     return outcome;
   },
@@ -174,6 +205,7 @@ const cleanup = defineSystemJob({
 });
 
 export const JOB_TYPES: Record<string, JobDefinition> = {
+  "crm.qualify-leads": salesAgent,
   "crm.suggest-followups": suggestFollowups,
   "funnel.copywrite": copywriteFunnel,
   "research.analyze-sources": analyzeSources,

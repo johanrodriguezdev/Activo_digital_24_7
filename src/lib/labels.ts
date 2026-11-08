@@ -58,6 +58,8 @@ export const LABELS = {
     CHAT: "Chat", STAGE_CHANGE: "Cambio de etapa", SYSTEM: "Sistema",
   },
   interactionDirection: { INBOUND: "Entrante", OUTBOUND: "Saliente", INTERNAL: "Interna" },
+  leadTemperature: { HOT: "Caliente", WARM: "Tibio", COLD: "Frío" },
+  leadIntent: { BUY_NOW: "Quiere comprar", EVALUATING: "Evaluando", INFO_ONLY: "Solo información", SUPPORT: "Soporte", UNKNOWN: "Sin señales" },
   taskStatus: { OPEN: "Abierta", DONE: "Hecha", CANCELLED: "Cancelada" },
   channel: { SIMULATOR: "Simulador", WEB_CHAT: "Chat web", WHATSAPP: "WhatsApp", EMAIL: "Email" },
   conversationStatus: { OPEN: "Abierta", ESCALATED: "Escalada a una persona", CLOSED: "Cerrada" },

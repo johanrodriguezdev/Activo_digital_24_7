@@ -17,6 +17,7 @@ import {
   Package,
   PanelsTopLeft,
   Plus,
+  Send,
   Settings,
   ShoppingBag,
   Sparkles,
@@ -31,7 +32,7 @@ import { useDismiss } from "./use-dismiss";
 
 export interface TopbarNotification {
   id: string;
-  kind: "approval" | "flow" | "conversation" | "task";
+  kind: "approval" | "flow" | "conversation" | "draft" | "task";
   title: string;
   detail: string;
   href: string;
@@ -75,6 +76,7 @@ const KIND_ICON: Record<TopbarNotification["kind"], LucideIcon> = {
   approval: BadgeCheck,
   flow: Sparkles,
   conversation: MessagesSquare,
+  draft: Send,
   task: CalendarClock,
 };
 

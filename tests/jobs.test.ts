@@ -2,8 +2,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { db } from "@/server/db";
 import { ForbiddenError, NotFoundError, PolicyError, ValidationError } from "@/server/errors";
-import { createContact } from "@/server/modules/crm/contacts";
-import { createLead } from "@/server/modules/crm/leads";
+import { createContact, recordConsent } from "@/server/modules/crm/contacts";
+import { addInteraction, createLead } from "@/server/modules/crm/leads";
+import { leadInsights } from "@/server/modules/crm/qualification";
 import { createFunnel, getFunnel } from "@/server/modules/funnels/service";
 import { JOB_TYPES } from "@/server/modules/jobs/registry";
 import {
@@ -206,6 +207,47 @@ describe("cola de tareas", () => {
     expect((await getJob(owner, job.id)).result).toEqual({ considered: 1, tasks: 1, failed: 0, simulated: 1 });
     expect(await db.crmTask.count({ where: { leadId: lead.id, status: "OPEN", createdByType: "AGENT" } })).toBe(1);
     expect(await db.crmTask.count({ where: { leadId: fresh.id } })).toBe(0);
+  });
+
+  it("el agente comercial clasifica prospectos nuevos o con actividad y redacta seguimientos sin enviarlos", async () => {
+    const owner = await createTestTenant();
+    const viewer = await addMember(owner, "VIEWER");
+    await expect(enqueueJob(viewer, "crm.qualify-leads", {})).rejects.toBeInstanceOf(ForbiddenError);
+
+    // Ana pregunta el precio por chat y consintió el contacto: caliente. Luis no ha escrito ni consintió: frío.
+    const ana = await createContact(owner, { firstName: "Ana", phone: "+57 300 000 0001" });
+    await recordConsent(owner, ana.id, { purpose: "SALES_CONTACT", granted: "true", source: "Prueba" });
+    const hot = await createLead(owner, { title: "Café", contactId: ana.id });
+    await db.lead.update({ where: { id: hot.id }, data: { stage: "QUALIFIED" } });
+    const conversation = await db.conversation.create({ data: { organizationId: owner.organizationId, contactId: ana.id, leadId: hot.id, channel: "WHATSAPP", dataOrigin: "REAL" } });
+    await db.message.create({ data: { organizationId: owner.organizationId, conversationId: conversation.id, role: "CUSTOMER", content: "¿Cuánto cuesta? Lo quiero, ¿cómo pago?" } });
+    const luis = await createContact(owner, { firstName: "Luis", email: "luis@example.com" });
+    const cold = await createLead(owner, { title: "Curso", contactId: luis.id });
+    const test = await createLead(owner, { title: "Prueba", contactId: luis.id, dataOrigin: "TEST" });
+
+    const { job } = await enqueueJob(owner, "crm.qualify-leads", { maxLeads: "10" });
+    expect((await runNextJob(WORKER))?.outcome).toBe("SUCCEEDED");
+    expect((await getJob(owner, job.id)).result).toEqual({ considered: 2, qualified: 2, hot: 1, drafts: 1, failed: 0, simulated: 2 });
+
+    const insights = await leadInsights(owner, [hot.id, cold.id, test.id]);
+    expect(insights.get(hot.id)?.qualification.temperature).toBe("HOT");
+    expect(insights.get(cold.id)?.qualification.temperature).toBe("COLD");
+    expect(insights.has(test.id)).toBe(false);
+    // Solo el caliente recibe un borrador de seguimiento; nadie cambia de etapa.
+    expect(await db.crmTask.count({ where: { leadId: hot.id, createdByType: "AGENT", agentRunId: { not: null } } })).toBe(1);
+    expect(await db.crmTask.count({ where: { leadId: cold.id, createdByType: "AGENT" } })).toBe(0);
+    expect((await db.lead.findUniqueOrThrow({ where: { id: hot.id } })).stage).toBe("QUALIFIED");
+    expect((await db.lead.findUniqueOrThrow({ where: { id: cold.id } })).nextAction).toMatch(/consentimiento/);
+
+    // Sin actividad nueva no se vuelve a clasificar; tras una interacción, sí.
+    await enqueueJob(owner, "crm.qualify-leads", { maxLeads: "10" });
+    const again = await runNextJob(WORKER);
+    expect(again?.outcome).toBe("SUCCEEDED");
+    expect((await getJob(owner, again!.job.id)).result).toMatchObject({ considered: 0 });
+    await addInteraction(owner, luis.id, { type: "CALL", direction: "INBOUND", summary: "Llamó preguntando por el curso", leadId: cold.id, occurredAt: new Date(Date.now() + 60_000).toISOString() });
+    await enqueueJob(owner, "crm.qualify-leads", { maxLeads: "10" });
+    const third = await runNextJob(WORKER);
+    expect((await getJob(owner, third!.job.id)).result).toMatchObject({ considered: 1, qualified: 1 });
   });
 
   it("redacta un embudo completo con el proveedor de prueba y omite la venta sin oferta", async () => {

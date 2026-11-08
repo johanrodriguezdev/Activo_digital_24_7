@@ -2,11 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ActionForm, SubmitButton, TextField } from "@/components/form";
 import { signInAction } from "../actions";
+import { safeNext } from "../safe-next";
+import { redirectIfSignedIn } from "../session-redirect";
 
 export const metadata: Metadata = { title: "Iniciar sesión" };
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ next?: string }> }) {
   const { next } = await searchParams;
+  await redirectIfSignedIn(safeNext(next));
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Iniciar sesión</h1>

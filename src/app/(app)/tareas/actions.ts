@@ -22,6 +22,15 @@ export async function enqueueFollowupsAction(_prev: ActionState, formData: FormD
   });
 }
 
+export async function enqueueSalesAgentAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const tenant = await requireTenant();
+  return runAction(formData, async () => {
+    const { deduplicated } = await enqueueJob(tenant, "crm.qualify-leads", formToObject(formData), { priority: 3 });
+    revalidatePath("/tareas");
+    return deduplicated ? "El agente comercial ya tiene una ejecución pendiente." : "Agente comercial en cola. Lo ejecuta el proceso de trabajo (npm run worker).";
+  });
+}
+
 export async function cancelJobAction(jobId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
   const tenant = await requireTenant();
   return runAction(formData, async () => {

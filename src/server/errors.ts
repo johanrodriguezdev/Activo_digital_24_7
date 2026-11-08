@@ -68,3 +68,17 @@ export function parseInput<T>(schema: { safeParse(data: unknown): { success: tru
   if (!result.success) throw ValidationError.fromZod(result.error);
   return result.data;
 }
+
+export const DATABASE_UNAVAILABLE_MESSAGE = "No hay conexión con la base de datos. Comprueba que está en marcha (npm run db:start) y vuelve a intentarlo.";
+
+const UNAVAILABLE_CODES = new Set(["ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "ENOTFOUND", "EAI_AGAIN", "P1001", "P1002", "P1017", "57P01", "57P03"]);
+
+/** ¿El error (o alguna de sus causas) indica que la base de datos no responde? */
+export function isDatabaseUnavailable(error: unknown, depth = 0): boolean {
+  if (!error || typeof error !== "object" || depth > 5) return false;
+  const e = error as { code?: unknown; message?: unknown; cause?: unknown; errors?: unknown };
+  if (typeof e.code === "string" && UNAVAILABLE_CODES.has(e.code)) return true;
+  if (typeof e.message === "string" && /ECONNREFUSED|Can't reach database|Connection terminated|connect ETIMEDOUT/i.test(e.message)) return true;
+  if (Array.isArray(e.errors) && e.errors.some((inner) => isDatabaseUnavailable(inner, depth + 1))) return true;
+  return isDatabaseUnavailable(e.cause, depth + 1);
+}

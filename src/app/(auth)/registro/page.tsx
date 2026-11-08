@@ -3,10 +3,12 @@ import Link from "next/link";
 import { ActionForm, SubmitButton, TextField } from "@/components/form";
 import { PASSWORD_MIN_LENGTH } from "@/server/auth";
 import { signUpAction } from "../actions";
+import { redirectIfSignedIn } from "../session-redirect";
 
 export const metadata: Metadata = { title: "Crear cuenta" };
 
-export default function RegisterPage() {
+export default async function RegisterPage() {
+  await redirectIfSignedIn("/dashboard");
   return (
     <>
       <h1 className="text-2xl font-semibold tracking-tight text-slate-900">Crear cuenta</h1>

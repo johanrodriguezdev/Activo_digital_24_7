@@ -9,6 +9,7 @@ export type AgentKey =
   | "claims-reviewer"
   | "funnel-planner"
   | "campaign-assistant"
+  | "lead-qualifier"
   | "sales-assistant"
   | "followup-assistant"
   | "results-analyst"
