@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import clsx from "clsx";
 import { initials } from "@/lib/initials";
+import { ThemeToggle } from "./theme-toggle";
 import { useDismiss } from "./use-dismiss";
 
 export interface TopbarNotification {
@@ -102,7 +103,7 @@ function CreateMenu() {
         onClick={toggle}
         aria-expanded={open}
         aria-haspopup="menu"
-        className="btn btn-primary btn-sm max-lg:h-10 max-lg:w-10 max-lg:px-0"
+        className="btn btn-secondary btn-sm max-lg:h-10 max-lg:w-10 max-lg:px-0"
       >
         <Plus className="h-4 w-4" strokeWidth={2} aria-hidden />
         <span className="max-lg:sr-only">Crear</span>
@@ -112,12 +113,12 @@ function CreateMenu() {
         <div role="menu" className={clsx(PANEL, "p-1.5 lg:w-[21rem]")}>
           {CREATE_GROUPS.map((group, index) => (
             <div key={group.title} className={clsx(index > 0 && "mt-1 border-t border-slate-100 pt-1")}>
-              <p className="px-2.5 pt-1.5 pb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">{group.title}</p>
+              <p className="px-2.5 pt-1.5 pb-1 text-xs/5 font-medium text-slate-500">{group.title}</p>
               {group.items.map((item) => {
                 const Icon = item.icon;
                 return (
                   <Link key={item.href} href={item.href} role="menuitem" onClick={close} className="flex items-center gap-3 rounded-md px-2.5 py-2 hover:bg-slate-100">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-brand-50 text-brand-600 ring-1 ring-brand-100">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-slate-100 text-slate-600">
                       <Icon className="h-4 w-4" strokeWidth={1.75} aria-hidden />
                     </span>
                     <span className="min-w-0">
@@ -145,7 +146,7 @@ function NotificationsMenu({ notifications }: Pick<TopbarProps, "notifications">
       <button type="button" onClick={toggle} aria-expanded={open} aria-haspopup="dialog" className={ICON_BUTTON}>
         <Bell className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden />
         {total > 0 ? (
-          <span className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-acento-600 px-1 text-[10px] leading-none font-semibold text-white tabular-nums ring-2 ring-white" aria-hidden>
+          <span className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#c8324a] px-1 text-[10px] leading-none font-semibold text-on-accent tabular-nums ring-2 ring-white" aria-hidden>
             {badge}
           </span>
         ) : null}
@@ -209,7 +210,7 @@ function AccountMenu({ user, organizationName, roleLabel, canManageSettings, sig
         aria-haspopup="menu"
         className="flex h-10 items-center gap-2 rounded-md px-1 transition-colors hover:bg-slate-100 aria-expanded:bg-slate-100 lg:pr-2"
       >
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-linear-135 from-brand-500 to-brand-700 text-[12px] font-semibold text-white ring-2 ring-white shadow-xs">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-800 text-[12px] font-semibold text-slate-50">
           {initials(user.name)}
         </span>
         <span className="hidden max-w-36 min-w-0 text-left xl:block">
@@ -222,7 +223,7 @@ function AccountMenu({ user, organizationName, roleLabel, canManageSettings, sig
       {open ? (
         <div role="menu" className={clsx(PANEL, "p-1.5 lg:w-80")}>
           <div className="flex items-center gap-3 border-b border-slate-100 px-2.5 pt-1.5 pb-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-linear-135 from-brand-500 to-brand-700 text-sm font-semibold text-white">{initials(user.name)}</span>
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-slate-800 text-sm font-semibold text-slate-50">{initials(user.name)}</span>
             <span className="min-w-0">
               <span className="block truncate text-sm font-medium text-slate-900">{user.name}</span>
               <span className="block truncate text-xs text-slate-500">{user.email}</span>
@@ -255,6 +256,7 @@ export function TopbarActions(props: TopbarProps) {
   return (
     <div className="flex items-center gap-1 lg:gap-2">
       {props.canWrite ? <CreateMenu /> : null}
+      <ThemeToggle />
       <NotificationsMenu notifications={props.notifications} />
       <span className="mx-1 hidden h-6 w-px bg-line lg:block" aria-hidden />
       <AccountMenu {...props} />

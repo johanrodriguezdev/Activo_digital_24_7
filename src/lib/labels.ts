@@ -28,6 +28,19 @@ export const LABELS = {
     DRAFT: "Borrador", PENDING_APPROVAL: "Pendiente de aprobación", APPROVED: "Aprobada", PUBLISHED: "Publicada", ARCHIVED: "Archivada",
   },
   approvalStatus: { PENDING: "Pendiente", APPROVED: "Aprobada", REJECTED: "Rechazada", CANCELLED: "Cancelada" },
+  /** Interruptores del modo dueño único (organizations/sole-owner-policy.ts). */
+  soleOwnerSwitch: {
+    offers: "Ofertas y borradores de contenido", publish: "Publicar páginas",
+    send: "Enviar mensajes (email o WhatsApp)", spend: "Gastar dinero (anuncios)",
+  },
+  /** Por qué la regla del dueño único dejó una solicitud pendiente. */
+  autoSkipReason: {
+    MODE_DISABLED: "Modo dueño único desactivado", NOT_SOLE_OWNER: "La organización tiene más de un miembro",
+    ROLE_CANNOT_DECIDE: "El rol del miembro único no puede aprobar", NOT_COVERED: "Esta acción nunca se aprueba automáticamente",
+    SWITCH_OFF: "Interruptor desactivado", NO_CONSENT: "Sin consentimiento registrado del contacto",
+    CURRENCY_NOT_COP: "El importe no está en COP", AMOUNT_MISSING: "Falta el importe", NO_CAP: "Sin tope de gasto definido",
+    CAP_EXCEEDED: "Supera el tope mensual de gasto", SPEND_UNKNOWN: "Gasto del mes desconocido", NO_HANDLER: "Sin efecto definido",
+  },
   agentRunStatus: {
     RUNNING: "En ejecución", SUCCEEDED: "Completada", FAILED: "Fallida", BUDGET_EXCEEDED: "Límite superado",
     TIMED_OUT: "Tiempo agotado", REJECTED_POLICY: "Bloqueada por política",
@@ -40,8 +53,11 @@ export const LABELS = {
     HERO: "Encabezado", VALUE_PROPOSITION: "Propuesta de valor", BENEFITS: "Beneficios", FEATURES: "Características",
     DEMO: "Demostración", FAQ: "Preguntas frecuentes", PRICING: "Precio", TERMS: "Condiciones", CTA: "Llamada a la acción",
     STEPS: "Pasos", LEAD_FORM: "Formulario de captación", IMAGE: "Imagen", VIDEO: "Video", GUARANTEE: "Garantía", BONUSES: "Bonos",
+    AGITATION: "Agitación", MECHANISM: "Mecanismo único", SOCIAL_PROOF: "Prueba social", URGENCY: "Urgencia", DECLINE: "Rechazo",
   },
-  salesPageKind: { SALES: "Venta", OPTIN: "Captación", THANK_YOU: "Gracias" },
+  salesPageKind: { SALES: "Venta", OPTIN: "Captación", THANK_YOU: "Gracias", UPSELL: "Upsell", DOWNSELL: "Downsell" },
+  complementaryOfferKind: { ORDER_BUMP: "Order bump", UPSELL: "Upsell", DOWNSELL: "Downsell" },
+  complementaryOfferStatus: { DRAFT: "Borrador", PENDING_APPROVAL: "Pendiente de aprobación", APPROVED: "Aprobada", ARCHIVED: "Archivada" },
   contactSource: {
     MANUAL: "Manual", IMPORT: "Importación", WEB_FORM: "Formulario web", CONVERSATION: "Conversación", REFERRAL: "Referido", OTHER: "Otro",
   },
@@ -79,7 +95,16 @@ export const LABELS = {
   salesPageFlowStatus: {
     QUEUED: "En cola", RUNNING: "En ejecución", WAITING_APPROVAL: "Esperando aprobación", SUCCEEDED: "Completado", FAILED: "Fallido", CANCELLED: "Cancelado",
   },
-  salesPageFlowStep: { offer: "Oferta", approval: "Aprobación", funnel: "Embudo", design: "Diseño", copy: "Redacción", review: "Revisión", campaign: "Campaña" },
+  salesPageFlowStep: {
+    offer: "Oferta", approval: "Aprobación", funnel: "Embudo", design: "Diseño", copy: "Redacción", review: "Revisión", campaign: "Campaña", sequence: "Seguimiento", extras: "Ofertas complementarias",
+  },
+  adFormat: { IMAGE: "Imagen", CAROUSEL: "Carrusel", SHORT_VIDEO: "Video corto" },
+  adHookAngle: { PAIN: "Dolor", CURIOSITY_MECHANISM: "Curiosidad o mecanismo", RESULT_IDENTITY: "Resultado o identidad" },
+  followupPurpose: {
+    ORDER_CONFIRMATION: "Confirmación del pedido", SHIPPING: "Envío", DELIVERY: "Entrega", ACTIVATION: "Activación", REVIEW: "Reseña",
+    REPURCHASE: "Recompra", REFERRAL: "Referidos",
+  },
+  followupChannel: { EMAIL: "Email", WHATSAPP: "WhatsApp" },
   salesPageFlowStepStatus: {
     PENDING: "Pendiente", RUNNING: "En ejecución", WAITING: "Esperando aprobación", SUCCEEDED: "Completado", FAILED: "Fallido", SKIPPED: "Omitido",
   },

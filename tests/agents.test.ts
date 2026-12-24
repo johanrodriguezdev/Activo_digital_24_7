@@ -3,9 +3,12 @@ import { db } from "@/server/db";
 import { ForbiddenError, PolicyError, ValidationError } from "@/server/errors";
 import { AiProviderError, type AiProvider, type GenerateRequest } from "@/server/ai/types";
 import { runFlow } from "@/server/modules/agents/coordinator";
-import { getAgent } from "@/server/modules/agents/registry";
+import { AGENTS, getAgent } from "@/server/modules/agents/registry";
 import { runAgent } from "@/server/modules/agents/runner";
 import { activatePromptVersion, importCodePromptVersion } from "@/server/modules/agents/service";
+import { productScout, type ProductScoutInput } from "@/server/modules/agents/definitions/product-scout";
+import { mockCatalogItems } from "@/server/modules/catalog/mock-provider";
+import { templateSectionTypes } from "@/server/modules/sales-pages/templates";
 import { addMember, createTestTenant } from "./helpers";
 
 const PAID_ENV = { AI_DEFAULT_PROVIDER: "anthropic", ANTHROPIC_API_KEY: "clave-de-prueba" };
@@ -195,8 +198,9 @@ describe("diseñador de página y revisor de afirmaciones", () => {
   const check = (output: Design, input = { product: product("PHYSICAL"), offer }) => designer.check!(output, input);
 
   it("el mock elige la plantilla por tipo de producto y activa las condiciones con terceros (CA-14)", () => {
-    expect(mockDesign({ product: product("PHYSICAL"), offer }).template).toBe("producto-fisico");
-    expect(mockDesign({ product: product("DIGITAL"), offer }).template).toBe("venta-completa");
+    // Desde el diseñador v7, «Venta PAS» es la plantilla por defecto de digitales y físicos (CA-21).
+    expect(mockDesign({ product: product("PHYSICAL"), offer }).template).toBe("venta-pas");
+    expect(mockDesign({ product: product("DIGITAL"), offer }).template).toBe("venta-pas");
     expect(mockDesign({ product: product("SERVICE"), offer }).template).toBe("venta-corta");
     const terms = (sourcing: string) => mockDesign({ product: product("PHYSICAL", sourcing), offer }).sections.find((s) => s.type === "TERMS")?.enabled;
     expect(terms("DROPSHIPPING")).toBe(true);
@@ -246,13 +250,16 @@ describe("diseñador de página y revisor de afirmaciones", () => {
     const fixed = designer.normalize!(messy, input) as Design;
     expect(check(fixed, input)).toEqual([]);
     expect(fixed.sections[0]).toEqual({ type: "HERO", enabled: true });
-    expect(fixed.sections.map((s) => s.type).sort()).toEqual([...mockDesign(input).sections.map((s) => s.type)].sort());
+    // Las secciones de la plantilla que eligió el modelo (producto-fisico), no las de la plantilla por defecto.
+    expect(fixed.template).toBe("producto-fisico");
+    expect(fixed.sections.map((s) => s.type).sort()).toEqual([...templateSectionTypes("producto-fisico")].sort());
     // VALUE_PROPOSITION es de la plantilla y venía encendida: se conserva. Las añadidas entran apagadas.
     expect(fixed.sections.find((s) => s.type === "VALUE_PROPOSITION")).toEqual({ type: "VALUE_PROPOSITION", enabled: true });
     expect(fixed.sections.filter((s) => s.type !== "HERO" && s.type !== "VALUE_PROPOSITION").every((s) => !s.enabled)).toBe(true);
     expect(fixed.design).toEqual({ theme: "claro", font: "serif", width: "normal", accent: "#4f46e5" });
     expect(fixed.rationale).toContain("Ajustado");
-    expect(designer.normalize!({ ...messy, template: "captacion" }, input)).toMatchObject({ template: "producto-fisico" });
+    // Plantilla no permitida: se usa la de por defecto del tipo de producto (venta-pas desde el diseñador v7).
+    expect(designer.normalize!({ ...messy, template: "captacion" }, input)).toMatchObject({ template: "venta-pas" });
   });
 
   it("normalize no cambia una salida que ya es válida", () => {
@@ -274,7 +281,7 @@ describe("diseñador de página y revisor de afirmaciones", () => {
     const base = mockDesign({ product: product("PHYSICAL"), offer });
     const withMedia = { ...base, sections: base.sections.map((s) => (s.type === "IMAGE" || s.type === "VIDEO" ? { ...s, enabled: true } : s)) };
     expect(withMedia.sections.some((s) => s.type === "IMAGE" || s.type === "VIDEO")).toBe(true);
-    expect(check(withMedia).join(" ")).toContain("imagen o un video");
+    expect(check(withMedia).join(" ")).toContain("No actives la imagen ni el video");
   });
 
   it("check rechaza temas, fuentes o colores fuera de la lista (CA-14)", () => {
@@ -305,5 +312,71 @@ describe("diseñador de página y revisor de afirmaciones", () => {
     const ctx = await createTestTenant();
     const run = await runAgent(ctx, "claims-reviewer", { ...input, sections: [section("FAQ", "Lecciones cortas y prácticas.")] });
     expect(run).toMatchObject({ status: "SUCCEEDED", simulated: true, output: { warnings: [] } });
+  });
+});
+
+describe("buscador de productos (product-scout)", () => {
+  const healthItem = mockCatalogItems().find((i) => i.externalId === "sim-005")!;
+  const input: ProductScoutInput = productScout.inputSchema.parse({
+    candidate: {
+      name: healthItem.name,
+      description: healthItem.description,
+      category: healthItem.category,
+      supplierName: healthItem.supplierName,
+      imageCount: 0,
+      currency: "COP",
+      supplierCost: "20000.00",
+      suggestedPrice: "79900.00",
+      stock: 120,
+    },
+    computed: { unitMargin: "-5000.00", marginRatioPct: "-6.3", marginPoints: 0, stockPoints: 10, marginNegative: true, missing: ["demanda"] },
+    assumptions: { shippingCost: { value: "50000.00", label: "supuesto" }, returnRatePct: { value: "20.00", label: "supuesto" }, returnCost: { value: "74500.00", label: "supuesto" } },
+  });
+
+  it("CA-18: está registrado y su mock es válido y detecta el riesgo de salud del ítem simulado", () => {
+    expect(AGENTS["product-scout"]).toBe(productScout);
+    expect(productScout).toMatchObject({ allowedActions: ["content.draft"], requiresApproval: false });
+    const output = productScout.outputSchema.parse(productScout.mock(input));
+    expect(output.risks.some((r) => r.kind === "SALUD_INVIMA" && r.severity === "ALTA")).toBe(true);
+    expect(output.summary).toContain("(análisis simulado)");
+    expect(productScout.check!(output, input)).toEqual([]);
+  });
+
+  it("CA-19: normalize sustituye el total y la clasificación del modelo y recorta los puntos", () => {
+    const fromModel = {
+      pas: { points: 35, problem: "Dolor de espalda al trabajar sentado.", justification: "Problema claro." },
+      demo: { points: 40, justification: "Se ve en video." },
+      risks: [],
+      summary: "Buen candidato.",
+      missingData: ["fotos reales"],
+      score: { total: 100, verdict: "GANADOR" as const, breakdown: [] },
+    };
+    const normalized = productScout.normalize!(fromModel, input);
+    expect(normalized.pas.points).toBe(20);
+    expect(normalized.demo.points).toBe(15);
+    // Margen negativo calculado por el código: DESCARTAR aunque el modelo diga GANADOR con 100.
+    expect(normalized.score).toMatchObject({ verdict: "DESCARTAR" });
+    expect(normalized.score!.total).toBe(0 + 10 + 0 + 20 + 15 + 15);
+    expect(normalized.missingData).toEqual(["demanda", "fotos reales"]);
+  });
+
+  it("CA-20: check rechaza ventas o tendencias inventadas, pero no la evidencia de un riesgo ni cifras de la entrada", () => {
+    const ok = productScout.mock(input);
+    expect(productScout.check!({ ...ok, summary: "Se vendieron 5.000 unidades el mes pasado." }, input).length).toBeGreaterThan(0);
+    expect(productScout.check!({ ...ok, summary: "Es viral en redes." }, input).length).toBeGreaterThan(0);
+    expect(productScout.check!({ ...ok, summary: "Convierte al 12 % de clientes." }, input).length).toBeGreaterThan(0);
+    expect(productScout.check!({ ...ok, demo: { points: 10, justification: "Elimina el dolor en minutos." } }, input).length).toBeGreaterThan(0);
+    // La evidencia de un riesgo puede citar lo que promete el proveedor.
+    expect(productScout.check!({ ...ok, risks: [{ kind: "SALUD_INVIMA", severity: "ALTA", evidence: "Promete que elimina el dolor y es viral." }] }, input)).toEqual([]);
+    // Una cifra que estaba en la entrada (stock 120) no se marca; tampoco «sin datos de tendencia» ni «el proveedor promete que cura».
+    expect(productScout.check!({ ...ok, summary: "Hay 120 unidades en stock. Sin datos de tendencia. El proveedor promete que cura." }, input)).toEqual([]);
+  });
+
+  it("con el proveedor simulado, runAgent devuelve la puntuación del código", async () => {
+    const ctx = await createTestTenant();
+    const run = await runAgent(ctx, "product-scout", input);
+    expect(run.status).toBe("SUCCEEDED");
+    expect(run.simulated).toBe(true);
+    expect(run.output?.score?.verdict).toBe("DESCARTAR");
   });
 });

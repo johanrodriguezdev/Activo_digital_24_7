@@ -111,20 +111,20 @@ export function AgentPanel({ leadId, stage, insight, drafts, contact, canWrite, 
 
           <div className="grid grid-cols-1 gap-4 border-t border-slate-100 pt-4 md:grid-cols-2">
             <div>
-              <h3 className="text-xs font-medium tracking-wide text-slate-500 uppercase">Por qué</h3>
+              <h3 className="text-[13px]/5 font-semibold text-slate-900">Por qué</h3>
               <ul className="mt-2 flex flex-col gap-1.5 text-sm text-slate-700">
                 {q.reasons.length ? q.reasons.map((r, i) => <li key={i} className="flex gap-2"><span aria-hidden className="mt-2 h-1 w-1 shrink-0 rounded-full bg-slate-400" />{r}</li>) : <li className="text-slate-500">Sin señales registradas.</li>}
               </ul>
             </div>
             <div className="flex flex-col gap-3">
               <div>
-                <h3 className="text-xs font-medium tracking-wide text-slate-500 uppercase">Siguiente paso</h3>
+                <h3 className="text-[13px]/5 font-semibold text-slate-900">Siguiente paso</h3>
                 <p className="mt-2 text-sm font-medium text-slate-900">{q.nextAction}</p>
                 <p className="text-xs text-slate-500">{q.nextActionInDays === 0 ? "Hoy" : `En ${q.nextActionInDays} ${q.nextActionInDays === 1 ? "día" : "días"}`}</p>
               </div>
               {q.missingInfo.length ? (
                 <div>
-                  <h3 className="text-xs font-medium tracking-wide text-slate-500 uppercase">Falta saber</h3>
+                  <h3 className="text-[13px]/5 font-semibold text-slate-900">Falta saber</h3>
                   <div className="mt-2 flex flex-wrap gap-1.5">{q.missingInfo.map((m, i) => <Badge key={i} tone="yellow">{m}</Badge>)}</div>
                 </div>
               ) : null}
@@ -147,7 +147,7 @@ export function AgentPanel({ leadId, stage, insight, drafts, contact, canWrite, 
 
       {drafts.length ? (
         <div className="mt-5 flex flex-col gap-3 border-t border-slate-100 pt-4">
-          <h3 className="text-xs font-medium tracking-wide text-slate-500 uppercase">Mensajes listos para enviar</h3>
+          <h3 className="text-[13px]/5 font-semibold text-slate-900">Mensajes listos para enviar</h3>
           {drafts.map(({ id, dueAt, draft }) => {
             if (draft.channel === "NONE") {
               return <Notice key={id} tone="yellow" title="Sin canal con consentimiento">{draft.rationale}</Notice>;

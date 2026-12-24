@@ -249,7 +249,10 @@ export async function createOfferVersion(ctx: TenantContext, offerId: string, ra
   });
 }
 
-/** Solicita aprobar la última versión. La decisión la toma OWNER/ADMIN en Aprobaciones. */
+/**
+ * Solicita aprobar la última versión. La decisión la toma OWNER/ADMIN en Aprobaciones o, en modo dueño
+ * único con su interruptor de ofertas activado, la regla del dueño en esta misma transacción.
+ */
 export async function submitOfferForApproval(ctx: TenantContext, offerId: string) {
   assertCan(ctx, "data:write");
   return db.$transaction(async (tx) => {
@@ -261,20 +264,20 @@ export async function submitOfferForApproval(ctx: TenantContext, offerId: string
     const priceChange = current && (current.price.toString() !== latest.price.toString() || current.currency !== latest.currency)
       ? ` Cambia el precio de ${formatMoney(current.price, current.currency)} ${current.currency} a ${formatMoney(latest.price, latest.currency)} ${latest.currency}${offer.status === "PUBLISHED" ? " en una oferta publicada" : ""}.`
       : "";
-    const approval = await requestApproval(ctx, {
+    // Primero el estado pendiente: si la regla del dueño la aprueba, el manejador fija la versión y el estado.
+    if (offer.status === "DRAFT") await tx.offer.update({ where: { id: offerId }, data: { status: "PENDING_APPROVAL" } });
+    return requestApproval(ctx, {
       entityType: "OfferVersion",
       entityId: latest.id,
       action: "offer.approve",
       summary: `Aprobar la versión ${latest.versionNumber} de la oferta "${offer.name}" (${formatMoney(latest.price, latest.currency)} ${latest.currency}).${priceChange}${latest.guarantee ? " Incluye garantía." : ""}${latest.simulated ? " Contiene texto generado por la IA simulada." : ""}`,
-    }, tx);
-    if (offer.status === "DRAFT") await tx.offer.update({ where: { id: offerId }, data: { status: "PENDING_APPROVAL" } });
-    return approval;
+    }, tx, { handler: applyOfferVersionDecision });
   });
 }
 
 /**
- * Aplica la decisión de una aprobación de versión de oferta. Solo la llama approvals/service.ts
- * dentro de su transacción, después de comprobar permisos y estado.
+ * Aplica la decisión de una aprobación de versión de oferta. Solo la llaman approvals/service.ts (decisión
+ * de una persona) y la regla del dueño único (approvals/requests.ts), dentro de su transacción.
  */
 export async function applyOfferVersionDecision(ctx: TenantContext, approval: Approval, decision: "APPROVED" | "REJECTED", tx: Tx) {
   const version = await tx.offerVersion.findFirst({ where: { id: approval.entityId, organizationId: ctx.organizationId }, include: { offer: true } });

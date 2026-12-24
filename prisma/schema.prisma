@@ -172,6 +172,13 @@ enum SectionType {
   VIDEO
   GUARANTEE
   BONUSES
+  // Método PAS (página «Venta PAS»). Prueba social y urgencia solo con datos reales escritos por una persona.
+  AGITATION
+  MECHANISM
+  SOCIAL_PROOF
+  URGENCY
+  // Rechazo neutro («No, gracias») de las páginas de upsell y downsell: lleva al siguiente paso del embudo.
+  DECLINE
 }
 
 // Estado del flujo de agentes «producto → página de venta».
@@ -184,11 +191,28 @@ enum SalesPageFlowStatus {
   CANCELLED
 }
 
-// Función de la página dentro de un embudo: venta, captación de datos o agradecimiento.
+// Función de la página dentro de un embudo: venta, captación de datos o agradecimiento; upsell (tras la
+// compra) y downsell (solo si se rechaza el upsell).
 enum SalesPageKind {
   SALES
   OPTIN
   THANK_YOU
+  UPSELL
+  DOWNSELL
+}
+
+// Ofertas complementarias de una oferta principal (etapas 4 y 5 del embudo PAS).
+enum ComplementaryOfferKind {
+  ORDER_BUMP
+  UPSELL
+  DOWNSELL
+}
+
+enum ComplementaryOfferStatus {
+  DRAFT
+  PENDING_APPROVAL
+  APPROVED
+  ARCHIVED
 }
 
 enum ContactSource {
@@ -347,6 +371,25 @@ enum IntegrationStatus {
   DISABLED
 }
 
+// Descubrir productos (catálogo de proveedores como Dropi)
+enum CatalogCandidateStatus {
+  NEW
+  ANALYZED
+  DISCARDED
+  IMPORTED
+}
+
+enum CandidateVerdict {
+  GANADOR
+  PROMETEDOR
+  DESCARTAR
+}
+
+enum CatalogAuthHeader {
+  INTEGRATION_KEY
+  BEARER
+}
+
 // ───────────────────────────── Autenticación (Better Auth) ─────────────────────────────
 
 model User {
@@ -424,55 +467,68 @@ model Organization {
   updatedAt DateTime @updatedAt
 
   // Límites de IA (ver docs/COST_MODEL.md)
-  aiMonthlyBudgetUsd       Decimal @default(5) @db.Decimal(12, 6)
-  aiMaxCostPerRunUsd       Decimal @default(0.05) @db.Decimal(12, 6)
-  aiRunsPerUserPerHour     Int     @default(30)
-  aiAlertThresholdPct      Int     @default(80)
+  aiMonthlyBudgetUsd         Decimal  @default(5) @db.Decimal(12, 6)
+  aiMaxCostPerRunUsd         Decimal  @default(0.05) @db.Decimal(12, 6)
+  aiRunsPerUserPerHour       Int      @default(30)
+  aiAlertThresholdPct        Int      @default(80)
   // Política: publicar páginas/contenido exige aprobación explícita.
-  requireApprovalToPublish Boolean @default(true)
+  requireApprovalToPublish   Boolean  @default(true)
   // URL de la política de privacidad; obligatoria para publicar formularios de captación.
-  privacyPolicyUrl         String?
+  privacyPolicyUrl           String?
+  // Modo dueño único (regla sole-owner:v1): solo se aplica con exactamente 1 miembro que pueda aprobar.
+  soleOwnerMode              Boolean  @default(true)
+  soleOwnerAutoApproveOffers Boolean  @default(true)
+  soleOwnerAutoPublish       Boolean  @default(false)
+  soleOwnerAutoSend          Boolean  @default(false)
+  soleOwnerAutoSpend         Boolean  @default(false)
+  // Tope mensual de gasto automático en COP; null = sin tope = sin gasto automático.
+  soleOwnerSpendCapCop       Decimal? @db.Decimal(14, 2)
 
-  memberships         Membership[]
-  auditLogs           AuditLog[]
-  productCategories   ProductCategory[]
-  suppliers           Supplier[]
-  products            Product[]
-  researches          Research[]
-  researchSources     ResearchSource[]
-  researchFindings    ResearchFinding[]
-  competitors         Competitor[]
-  experiments         ValidationExperiment[]
-  offers              Offer[]
-  offerVersions       OfferVersion[]
-  offerExperiments    OfferExperiment[]
-  approvals           Approval[]
-  agentPromptVersions AgentPromptVersion[]
-  agentRuns           AgentRun[]
-  aiUsages            AiUsage[]
-  modelPricings       ModelPricing[]
-  salesPages          SalesPage[]
-  salesPageFlows      SalesPageFlow[]
-  funnels             Funnel[]
-  rateLimits          RateLimitBucket[]
-  companies           Company[]
-  contacts            Contact[]
-  consents            Consent[]
-  leads               Lead[]
-  interactions        Interaction[]
-  crmTasks            CrmTask[]
-  conversations       Conversation[]
-  messages            Message[]
-  orders              Order[]
-  payments            Payment[]
-  refunds             Refund[]
-  expenses            Expense[]
-  campaigns           Campaign[]
-  contentVariants     ContentVariant[]
-  analyticsEvents     AnalyticsEvent[]
-  jobs                Job[]
-  scheduledTasks      ScheduledTask[]
-  integrations        Integration[]
+  memberships          Membership[]
+  auditLogs            AuditLog[]
+  productCategories    ProductCategory[]
+  suppliers            Supplier[]
+  products             Product[]
+  researches           Research[]
+  researchSources      ResearchSource[]
+  researchFindings     ResearchFinding[]
+  competitors          Competitor[]
+  experiments          ValidationExperiment[]
+  offers               Offer[]
+  offerVersions        OfferVersion[]
+  offerExperiments     OfferExperiment[]
+  approvals            Approval[]
+  agentPromptVersions  AgentPromptVersion[]
+  agentRuns            AgentRun[]
+  aiUsages             AiUsage[]
+  modelPricings        ModelPricing[]
+  salesPages           SalesPage[]
+  salesPageFlows       SalesPageFlow[]
+  funnels              Funnel[]
+  rateLimits           RateLimitBucket[]
+  companies            Company[]
+  contacts             Contact[]
+  consents             Consent[]
+  leads                Lead[]
+  interactions         Interaction[]
+  crmTasks             CrmTask[]
+  conversations        Conversation[]
+  messages             Message[]
+  orders               Order[]
+  payments             Payment[]
+  refunds              Refund[]
+  expenses             Expense[]
+  campaigns            Campaign[]
+  contentVariants      ContentVariant[]
+  analyticsEvents      AnalyticsEvent[]
+  jobs                 Job[]
+  scheduledTasks       ScheduledTask[]
+  integrations         Integration[]
+  catalogConnections   CatalogConnection[]
+  productScoutSettings ProductScoutSettings?
+  catalogCandidates    CatalogCandidate[]
+  followUpSequences    FollowUpSequence[]
+  complementaryOffers  ComplementaryOffer[]
 }
 
 model Membership {
@@ -575,25 +631,31 @@ model Product {
   leadTimeMinDays       Int?
   leadTimeMaxDays       Int?
   shipsFromCountry      String?          @db.VarChar(2)
+  // Se cobra al entregar (solo cuenta en productos físicos). Los importados de Dropi llegan en true.
+  cashOnDelivery        Boolean          @default(false)
   supplierCostCheckedAt DateTime?
   createdById           String?
   createdAt             DateTime         @default(now())
   updatedAt             DateTime         @updatedAt
 
-  features      ProductFeature[]
-  variants      ProductVariant[]
-  assets        ProductAsset[]
-  supplierLinks ProductSupplierLink[]
-  researches    Research[]
-  offers        Offer[]
-  salesPages    SalesPage[]
-  salesPageFlows SalesPageFlow[]
-  funnels       Funnel[]
-  leads         Lead[]
-  conversations Conversation[]
-  orderItems    OrderItem[]
-  expenses      Expense[]
-  campaigns     Campaign[]
+  features            ProductFeature[]
+  variants            ProductVariant[]
+  assets              ProductAsset[]
+  supplierLinks       ProductSupplierLink[]
+  researches          Research[]
+  offers              Offer[]
+  salesPages          SalesPage[]
+  salesPageFlows      SalesPageFlow[]
+  funnels             Funnel[]
+  leads               Lead[]
+  conversations       Conversation[]
+  orderItems          OrderItem[]
+  expenses            Expense[]
+  campaigns           Campaign[]
+  followUpSequences   FollowUpSequence[]
+  complementaryOffers ComplementaryOffer[]
+  // Candidato de Descubrir del que se importó (relación virtual: la columna está en CatalogCandidate).
+  catalogCandidate    CatalogCandidate?
 
   @@index([organizationId, status])
   @@index([organizationId, name])
@@ -783,15 +845,17 @@ model Offer {
   createdAt        DateTime      @default(now())
   updatedAt        DateTime      @updatedAt
 
-  versions        OfferVersion[]    @relation("OfferVersions")
-  experiments     OfferExperiment[]
-  salesPages      SalesPage[]
-  salesPageFlows  SalesPageFlow[]
-  leads           Lead[]
-  conversations   Conversation[]
-  orderItems      OrderItem[]
-  campaigns       Campaign[]
-  contentVariants ContentVariant[]
+  versions            OfferVersion[]       @relation("OfferVersions")
+  experiments         OfferExperiment[]
+  salesPages          SalesPage[]
+  salesPageFlows      SalesPageFlow[]
+  leads               Lead[]
+  conversations       Conversation[]
+  orderItems          OrderItem[]
+  campaigns           Campaign[]
+  contentVariants     ContentVariant[]
+  followUpSequences   FollowUpSequence[]
+  complementaryOffers ComplementaryOffer[]
 
   @@index([organizationId, status])
 }
@@ -859,6 +923,12 @@ model Approval {
   decidedByUserId       String?
   decidedAt             DateTime?
   decisionNote          String?
+  // Aprobada por la regla del dueño único (no por una persona ni por un agente).
+  autoApproved          Boolean        @default(false)
+  autoApprovalRule      String?
+  // Importe de la acción (p. ej. gasto en anuncios), para el tope mensual.
+  amount                Decimal?       @db.Decimal(14, 2)
+  currency              String?        @db.VarChar(3)
   createdAt             DateTime       @default(now())
 
   @@index([organizationId, status])
@@ -964,35 +1034,37 @@ model ModelPricing {
 // ───────────────────────────── Páginas de venta ─────────────────────────────
 
 model SalesPage {
-  id             String             @id @default(cuid())
-  organizationId String
-  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  productId      String
-  product        Product            @relation(fields: [productId], references: [id], onDelete: Restrict)
-  offerId        String?
-  offer          Offer?             @relation(fields: [offerId], references: [id], onDelete: SetNull)
-  title          String
-  slug           String
-  kind           SalesPageKind      @default(SALES)
-  status         SalesPageStatus    @default(DRAFT)
-  simulated      Boolean            @default(false)
+  id                 String              @id @default(cuid())
+  organizationId     String
+  organization       Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  productId          String
+  product            Product             @relation(fields: [productId], references: [id], onDelete: Restrict)
+  offerId            String?
+  offer              Offer?              @relation(fields: [offerId], references: [id], onDelete: SetNull)
+  title              String
+  slug               String
+  kind               SalesPageKind       @default(SALES)
+  status             SalesPageStatus     @default(DRAFT)
+  simulated          Boolean             @default(false)
   // Apariencia (tema, color de acento, tipografía) validada con Zod; nunca CSS libre.
-  design         Json               @default("{}")
-  seoTitle       String?
-  seoDescription String?
-  ogImageUrl     String?
-  funnelId       String?
-  funnel         Funnel?            @relation(fields: [funnelId], references: [id], onDelete: SetNull)
+  design             Json                @default("{}")
+  seoTitle           String?
+  seoDescription     String?
+  ogImageUrl         String?
+  funnelId           String?
+  funnel             Funnel?             @relation(fields: [funnelId], references: [id], onDelete: SetNull)
   // Orden del paso dentro del embudo (0 = primer paso).
-  funnelStep     Int?
-  publishedAt    DateTime?
-  createdById    String?
-  createdAt      DateTime           @default(now())
-  updatedAt      DateTime           @updatedAt
-  sections       SalesPageSection[]
-  campaigns      Campaign[]
-  events         AnalyticsEvent[]
-  salesPageFlows SalesPageFlow[]
+  funnelStep         Int?
+  publishedAt        DateTime?
+  createdById        String?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  sections           SalesPageSection[]
+  campaigns          Campaign[]
+  events             AnalyticsEvent[]
+  salesPageFlows     SalesPageFlow[]
+  // Oferta complementaria de una página UPSELL o DOWNSELL (relación virtual: la columna está en ComplementaryOffer).
+  complementaryOffer ComplementaryOffer?
 
   @@unique([organizationId, slug])
   @@index([funnelId, funnelStep])
@@ -1021,6 +1093,9 @@ model SalesPageFlow {
   product      Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
   offer        Offer?       @relation(fields: [offerId], references: [id], onDelete: SetNull)
   salesPage    SalesPage?   @relation(fields: [salesPageId], references: [id], onDelete: SetNull)
+
+  followUpSequences   FollowUpSequence[]
+  complementaryOffers ComplementaryOffer[]
 
   @@index([organizationId, productId])
   @@index([organizationId, status])
@@ -1381,6 +1456,8 @@ model Campaign {
   utmSource      String
   utmMedium      String
   utmCampaign    String
+  // Anuncio gancho (3 hooks, formato y prompts) del paso «Campaña», validado con Zod (campaigns/ad-kit.ts).
+  adKit          Json?
   createdById    String?
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
@@ -1391,6 +1468,78 @@ model Campaign {
   events   AnalyticsEvent[]
 
   @@index([organizationId, status])
+}
+
+// Secuencia de seguimiento posventa (5 mensajes en borrador). No se envía: se copia desde la ficha del producto.
+model FollowUpSequence {
+  id             String         @id @default(cuid())
+  organizationId String
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  productId      String
+  product        Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  offerId        String?
+  offer          Offer?         @relation(fields: [offerId], references: [id], onDelete: SetNull)
+  flowId         String?
+  flow           SalesPageFlow? @relation(fields: [flowId], references: [id], onDelete: SetNull)
+  status         ContentStatus  @default(DRAFT)
+  productType    ProductType
+  cashOnDelivery Boolean        @default(false)
+  // Mensajes y estimaciones validados con Zod (followup-sequences/schema.ts) al escribir y al leer.
+  messages       Json
+  estimates      Json           @default("[]")
+  agentRunId     String?
+  simulated      Boolean        @default(false)
+  createdById    String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  @@index([organizationId, productId, createdAt])
+  @@index([organizationId, flowId])
+}
+
+// Oferta complementaria (order bump, upsell o downsell) de una oferta principal. El precio de la IA es una
+// propuesta (`priceProposed`); páginas, textos copiables y reglas de publicación solo usan `approvedPrice`, que
+// se fija al aprobar (acción offer.approve, riesgo 3). El enlace de pago solo lo escribe una persona.
+model ComplementaryOffer {
+  id             String                   @id @default(cuid())
+  organizationId String
+  offerId        String
+  productId      String
+  kind           ComplementaryOfferKind
+  status         ComplementaryOfferStatus @default(DRAFT)
+  name           String
+  includes       String
+  rationale      String
+  price          Decimal                  @db.Decimal(14, 2)
+  priceProposed  Boolean                  @default(false)
+  approvedPrice  Decimal?                 @db.Decimal(14, 2)
+  currency       String                   @db.VarChar(3)
+  priceNote      String?
+  checkoutUrl    String?
+  bumpHeadline   String?
+  bumpValueLine  String?
+  imageBrief     String?
+  imagePrompt    String?
+  salesPageId    String?                  @unique
+  flowId         String?
+  agentRunId     String?
+  simulated      Boolean                  @default(false)
+  createdByType  ActorType
+  // Id del usuario, sin FK (como en SalesPageFlow).
+  createdById    String?
+  approvedAt     DateTime?
+  createdAt      DateTime                 @default(now())
+  updatedAt      DateTime                 @updatedAt
+
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  offer        Offer          @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  product      Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  salesPage    SalesPage?     @relation(fields: [salesPageId], references: [id], onDelete: SetNull)
+  flow         SalesPageFlow? @relation(fields: [flowId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, offerId])
+  @@index([organizationId, status])
+  @@index([organizationId, flowId])
 }
 
 model ContentVariant {
@@ -1523,4 +1672,85 @@ model Integration {
   updatedAt      DateTime          @updatedAt
 
   @@unique([organizationId, kind, provider])
+}
+
+// ───────────────────────────── Descubrir productos (catálogo) ─────────────────────────────
+
+// Conexión de solo lectura con el catálogo de un proveedor (Dropi). Un registro por organización y proveedor.
+model CatalogConnection {
+  id             String            @id @default(cuid())
+  organizationId String
+  organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  provider       String            @db.VarChar(40)
+  // Token cifrado "v1:iv:tag:ct" (AES-256-GCM, APP_ENCRYPTION_KEY). Nunca se devuelve ni se audita.
+  encryptedToken String
+  tokenLast4     String            @db.VarChar(4)
+  authHeader     CatalogAuthHeader @default(INTEGRATION_KEY)
+  status         IntegrationStatus @default(CONFIGURED)
+  lastCheckedAt  DateTime?
+  lastError      String?           @db.VarChar(300)
+  createdById    String?
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+
+  @@unique([organizationId, provider])
+}
+
+// Supuestos de margen y modo dueño único de Descubrir. Uno por organización; null = desconocido.
+model ProductScoutSettings {
+  id                     String       @id @default(cuid())
+  organizationId         String       @unique
+  organization           Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  // Supuestos de la organización (no datos de Dropi), en COP.
+  shippingCostAssumption Decimal?     @db.Decimal(14, 2)
+  returnRatePct          Decimal?     @db.Decimal(5, 2)
+  returnCostAssumption   Decimal?     @db.Decimal(14, 2)
+  // Modo dueño único. autoImportWinners lo fija el servicio al crear la fila (true con 1 miembro).
+  autoImportWinners      Boolean      @default(false)
+  autoLaunchFunnel       Boolean      @default(false)
+  minScoreForAutoImport  Int          @default(70)
+  maxAutoImportsPerRun   Int          @default(5)
+  updatedById            String?
+  createdAt              DateTime     @default(now())
+  updatedAt              DateTime     @updatedAt
+}
+
+// Candidato traído del catálogo. No es un producto hasta que una persona (o el modo dueño único) lo importa.
+model CatalogCandidate {
+  id                  String                 @id @default(cuid())
+  organizationId      String
+  organization        Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  source              String                 @db.VarChar(20)
+  externalId          String                 @db.VarChar(120)
+  dataOrigin          DataOrigin
+  name                String
+  description         String?
+  imageUrls           String[]
+  supplierCost        Decimal?               @db.Decimal(14, 2)
+  suggestedPrice      Decimal?               @db.Decimal(14, 2)
+  currency            String                 @default("COP") @db.VarChar(3)
+  stock               Int?
+  category            String?
+  supplierName        String?
+  // Datos en bruto saneados (sin datos personales).
+  raw                 Json
+  syncedAt            DateTime
+  status              CatalogCandidateStatus @default(NEW)
+  score               Int?
+  verdict             CandidateVerdict?
+  scoreBreakdown      Json?
+  missingData         Json?
+  assumptionsSnapshot Json?
+  // Sin clave foránea, como Interaction.agentRunId.
+  lastAgentRunId      String?
+  analyzedAt          DateTime?
+  discardedAt         DateTime?
+  importedProductId   String?                @unique
+  importedProduct     Product?               @relation(fields: [importedProductId], references: [id], onDelete: SetNull)
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
+
+  @@unique([organizationId, source, externalId])
+  @@index([organizationId, status])
+  @@index([organizationId, verdict])
 }

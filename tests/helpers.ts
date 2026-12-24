@@ -5,8 +5,18 @@ import type { TenantContext } from "@/server/permissions";
 
 let counter = 0;
 
+/** Ajustes opcionales del modo dueño único. Sin ellos se usan los valores por defecto de la BD (como en producción). */
+export interface TestTenantOptions {
+  soleOwnerMode?: boolean;
+  soleOwnerAutoApproveOffers?: boolean;
+  soleOwnerAutoPublish?: boolean;
+  soleOwnerAutoSend?: boolean;
+  soleOwnerAutoSpend?: boolean;
+  soleOwnerSpendCapCop?: string | null;
+}
+
 /** Crea un usuario, una organización y una membresía directamente en la BD de pruebas. */
-export async function createTestTenant(role: MemberRole = "OWNER"): Promise<TenantContext & { userId: string }> {
+export async function createTestTenant(role: MemberRole = "OWNER", opts: TestTenantOptions = {}): Promise<TenantContext & { userId: string }> {
   counter += 1;
   const suffix = `${Date.now()}-${counter}-${Math.random().toString(36).slice(2, 7)}`;
   const user = await db.user.create({
@@ -16,6 +26,7 @@ export async function createTestTenant(role: MemberRole = "OWNER"): Promise<Tena
     data: {
       name: `Org ${suffix}`,
       slug: `org-${suffix}`,
+      ...opts,
       memberships: { create: { userId: user.id, role } },
     },
   });

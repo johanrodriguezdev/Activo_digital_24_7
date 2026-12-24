@@ -40,6 +40,7 @@ function toFormValues(product: ProductDetail): ProductFormValues {
     leadTimeMinDays: product.leadTimeMinDays,
     leadTimeMaxDays: product.leadTimeMaxDays,
     shipsFromCountry: product.shipsFromCountry,
+    cashOnDelivery: product.cashOnDelivery,
     availability: product.availability,
     stockQuantity: product.stockQuantity,
     lowStockThreshold: product.lowStockThreshold,

@@ -4,12 +4,15 @@ import {
   Bot,
   ChartColumn,
   ChevronRight,
+  Compass,
   FlaskConical,
   Flame,
   Funnel,
   History,
+  Layers,
   Lightbulb,
   ListChecks,
+  ListOrdered,
   type LucideIcon,
   Megaphone,
   MessagesSquare,
@@ -34,8 +37,10 @@ export const metadata: Metadata = { title: "Agentes" };
 /** Icono de cada agente (los que no estén aquí usan el robot genérico). */
 const AGENT_ICON: Record<string, LucideIcon> = {
   "market-researcher": FlaskConical,
+  "product-scout": Compass,
   "opportunity-analyst": Lightbulb,
   "offer-strategist": Tag,
+  "offer-complements": Layers,
   "funnel-planner": Funnel,
   "page-designer": Palette,
   copywriter: PenLine,
@@ -44,15 +49,16 @@ const AGENT_ICON: Record<string, LucideIcon> = {
   "lead-qualifier": Flame,
   "sales-assistant": MessagesSquare,
   "followup-assistant": ListChecks,
+  "followup-sequence": ListOrdered,
   "results-analyst": ChartColumn,
   "task-coordinator": Workflow,
 };
 
 /** Agentes agrupados por el tramo de la ruta a la venta en el que ayudan. */
 const STAGES: { title: string; description: string; keys: string[] }[] = [
-  { title: "Investigar el mercado", description: "Antes de decidir qué vender.", keys: ["market-researcher", "opportunity-analyst"] },
+  { title: "Investigar el mercado", description: "Antes de decidir qué vender.", keys: ["product-scout", "market-researcher", "opportunity-analyst"] },
   { title: "Preparar la oferta y la página", description: "Del producto a una página de venta revisada.", keys: ["offer-strategist", "funnel-planner", "page-designer", "copywriter", "claims-reviewer"] },
-  { title: "Atraer y vender", description: "Campañas, clasificación de compradores, conversaciones y seguimientos.", keys: ["campaign-assistant", "lead-qualifier", "sales-assistant", "followup-assistant"] },
+  { title: "Atraer y vender", description: "Campañas, clasificación de compradores, conversaciones y seguimientos.", keys: ["campaign-assistant", "offer-complements", "lead-qualifier", "sales-assistant", "followup-assistant", "followup-sequence"] },
   { title: "Medir y coordinar", description: "Lectura de resultados y flujos de varios agentes.", keys: ["results-analyst", "task-coordinator"] },
 ];
 
@@ -78,33 +84,32 @@ export default async function AgentsPage({ searchParams }: { searchParams: Promi
       />
       <div className="mb-6"><AiStatusCard status={status} /></div>
 
-      <div className="mb-8 flex flex-col gap-7">
+      {/* Lista agrupada por tramo de la ruta: título del tramo a la izquierda y sus agentes en filas. */}
+      <div className="mb-8 flex flex-col divide-y divide-line border-y border-line">
         {stages.map((stage) => (
-          <section key={stage.title} aria-labelledby={`etapa-${stage.keys[0]}`}>
-            <div className="mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-1">
-              <h2 id={`etapa-${stage.keys[0]}`} className="text-[15px]/6 font-medium text-slate-900">{stage.title}</h2>
-              <p className="text-xs/5 text-slate-500">{stage.description}</p>
+          <section key={stage.title} aria-labelledby={`etapa-${stage.keys[0]}`} className="grid grid-cols-1 gap-3 py-6 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-8">
+            <div className="px-1">
+              <h2 id={`etapa-${stage.keys[0]}`} className="text-[15px]/6 font-semibold text-slate-900">{stage.title}</h2>
+              {stage.description ? <p className="mt-0.5 text-[13px]/5 text-pretty text-slate-500">{stage.description}</p> : null}
             </div>
-            <ul className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+            <ul className="surface divide-y divide-slate-200/80 overflow-hidden">
               {stage.agents.map((agent) => {
                 const Icon = AGENT_ICON[agent.key] ?? Bot;
                 return (
                   <li key={agent.key}>
                     <Link
                       href={`/agentes/${agent.key}`}
-                      className="surface group flex h-full gap-3.5 p-4 transition-shadow hover:shadow-card-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500"
+                      className="group flex items-start gap-3.5 px-4 py-3.5 transition-colors hover:bg-slate-50 focus-visible:outline-offset-[-2px]"
                     >
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600 ring-1 ring-brand-100 ring-inset">
-                        <Icon className="h-4.5 w-4.5" strokeWidth={ICON_STROKE} aria-hidden />
-                      </span>
+                      <Icon className="mt-0.5 h-4.5 w-4.5 shrink-0 text-slate-400 group-hover:text-brand-600" strokeWidth={ICON_STROKE} aria-hidden />
                       <span className="min-w-0 flex-1">
-                        <span className="flex items-start justify-between gap-2">
-                          <span className="font-medium text-slate-900 group-hover:text-brand-700">{agent.name}</span>
+                        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <span className="text-sm/5 font-medium text-slate-900 group-hover:text-brand-700">{agent.name}</span>
                           {agent.requiresApproval ? <Badge tone="purple" title="Su salida requiere revisión humana antes de usarse">Revisión</Badge> : null}
                         </span>
-                        <span className="mt-1 block text-[13px]/5 text-pretty text-slate-600">{agent.purpose}</span>
+                        <span className="mt-0.5 block max-w-prose text-[13px]/5 text-pretty text-slate-600">{agent.purpose}</span>
                       </span>
-                      <ChevronRight aria-hidden strokeWidth={ICON_STROKE} className="mt-2 h-4 w-4 shrink-0 text-slate-300 transition-transform group-hover:translate-x-0.5 group-hover:text-brand-500" />
+                      <ChevronRight aria-hidden strokeWidth={ICON_STROKE} className="mt-0.5 h-4 w-4 shrink-0 text-slate-300 transition-transform group-hover:translate-x-0.5 group-hover:text-brand-500" />
                     </Link>
                   </li>
                 );

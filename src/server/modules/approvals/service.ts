@@ -2,20 +2,24 @@ import "server-only";
 import { z } from "zod";
 import type { Approval, Prisma } from "@/generated/prisma/client";
 import { ApprovalStatus } from "@/generated/prisma/enums";
+import { label } from "@/lib/labels";
 import { audit } from "@/server/audit";
 import { db, type Tx } from "@/server/db";
 import { ForbiddenError, NotFoundError, parseInput, PolicyError } from "@/server/errors";
 import { applyOfferVersionDecision } from "@/server/modules/offers/service";
+import { applyComplementaryOfferDecision, complementApprovalTargets, COMPLEMENT_ENTITY, revertPendingComplement } from "@/server/modules/offers/complementary";
 import { applySalesPageDecision, revertPendingPage } from "@/server/modules/sales-pages/service";
 import { assertCan, type TenantContext } from "@/server/permissions";
 import { optionalText } from "@/server/validation";
+import { resolvePendingApproval, type DecisionHandler } from "./resolve";
 
-type DecisionHandler = (ctx: TenantContext, approval: Approval, decision: "APPROVED" | "REJECTED", tx: Tx) => Promise<void>;
+export type { DecisionHandler };
 
 /** Efecto de cada tipo de aprobación. Una aprobación sin manejador no puede decidirse. */
 const HANDLERS: Record<string, DecisionHandler> = {
   "OfferVersion:offer.approve": applyOfferVersionDecision,
   "SalesPage:content.publish": applySalesPageDecision,
+  [`${COMPLEMENT_ENTITY}:offer.approve`]: applyComplementaryOfferDecision,
 };
 
 export function registerApprovalHandler(entityType: string, action: string, handler: DecisionHandler) {
@@ -30,14 +34,23 @@ export const decisionSchema = z.object({
 export async function listApprovals(ctx: TenantContext, filters: { status?: string } = {}) {
   assertCan(ctx, "data:read");
   const where: Prisma.ApprovalWhereInput = { organizationId: ctx.organizationId };
-  const status = z.enum(ApprovalStatus).safeParse(filters.status);
-  where.status = status.success ? status.data : "PENDING";
+  if (filters.status === "AUTO") {
+    // Pestaña «Automáticas»: aprobadas por la regla del dueño único.
+    where.status = "APPROVED";
+    where.autoApproved = true;
+  } else {
+    const status = z.enum(ApprovalStatus).safeParse(filters.status);
+    where.status = status.success ? status.data : "PENDING";
+  }
   return db.approval.findMany({ where, orderBy: [{ riskLevel: "desc" }, { createdAt: "desc" }], take: 200 });
 }
 
-/** Nombres de las personas que solicitaron cada aprobación (solo miembros de la organización). */
+/**
+ * Nombres de las personas que solicitaron o decidieron cada aprobación (en las automáticas, el dueño en
+ * cuyo nombre aprobó la regla). Solo miembros de la organización.
+ */
 export async function requesterNames(ctx: TenantContext, approvals: Approval[]) {
-  const ids = [...new Set(approvals.map((a) => a.requestedByUserId).filter((id): id is string => Boolean(id)))];
+  const ids = [...new Set(approvals.flatMap((a) => [a.requestedByUserId, a.decidedByUserId]).filter((id): id is string => Boolean(id)))];
   if (!ids.length) return new Map<string, string>();
   const members = await db.membership.findMany({ where: { organizationId: ctx.organizationId, userId: { in: ids } }, select: { userId: true, user: { select: { name: true } } } });
   return new Map(members.map((m) => [m.userId, m.user.name]));
@@ -79,19 +92,7 @@ export async function decideApproval(ctx: TenantContext, approvalId: string, raw
     if (!approval) throw new NotFoundError("La aprobación");
     const handler = HANDLERS[`${approval.entityType}:${approval.action}`];
     if (!handler) throw new PolicyError("Este tipo de aprobación no tiene un efecto definido.");
-    const { count } = await tx.approval.updateMany({
-      where: { id: approvalId, organizationId: ctx.organizationId, status: "PENDING" },
-      data: { status: input.decision, decidedByUserId: ctx.userId, decidedAt: new Date(), decisionNote: input.note },
-    });
-    if (count === 0) throw new PolicyError("Esta solicitud ya no está pendiente.");
-    await handler(ctx, approval, input.decision, tx);
-    await audit(ctx, {
-      action: input.decision === "APPROVED" ? "approval.approve" : "approval.reject",
-      entityType: "Approval",
-      entityId: approvalId,
-      riskLevel: approval.riskLevel,
-      metadata: { target: approval.entityType, targetId: approval.entityId, action: approval.action },
-    }, tx);
+    await resolvePendingApproval(ctx, approval, input.decision, handler, { note: input.note }, tx);
     return { approvalId, entityType: approval.entityType, entityId: approval.entityId, action: approval.action, decision: input.decision };
   });
 }
@@ -115,6 +116,8 @@ export async function cancelApproval(ctx: TenantContext, approvalId: string) {
       if (version) await tx.offer.updateMany({ where: { id: version.offerId, status: "PENDING_APPROVAL" }, data: { status: "DRAFT" } });
     }
     if (approval.entityType === "SalesPage") await revertPendingPage(ctx, approval.entityId, tx);
+    // La oferta complementaria vuelve a borrador (su precio sigue sin aprobar).
+    if (approval.entityType === COMPLEMENT_ENTITY) await revertPendingComplement(ctx, approval.entityId, tx);
     await audit(ctx, { action: "approval.cancel", entityType: "Approval", entityId: approvalId, riskLevel: 1 }, tx);
   });
 }
@@ -132,5 +135,7 @@ export async function approvalTargets(ctx: TenantContext, approvals: Approval[])
     ? await db.salesPage.findMany({ where: { id: { in: pageIds }, organizationId: ctx.organizationId }, select: { id: true, title: true } })
     : [];
   for (const p of pages) map.set(p.id, { href: `/paginas/${p.id}`, label: `Página · ${p.title}` });
+  const complements = await complementApprovalTargets(ctx, approvals.filter((a) => a.entityType === COMPLEMENT_ENTITY).map((a) => a.entityId));
+  for (const c of complements) map.set(c.id, { href: `/ofertas/${c.offerId}#complementarias`, label: `${label("complementaryOfferKind", c.kind)} · ${c.name}` });
   return map;
 }

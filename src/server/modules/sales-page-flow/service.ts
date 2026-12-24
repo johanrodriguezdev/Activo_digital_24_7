@@ -10,10 +10,15 @@ import { runAgent, type RunnerDeps } from "@/server/modules/agents/runner";
 import { deterministicReviewWarnings, type ReviewSection } from "@/server/modules/agents/definitions/claims-review";
 import { decideApproval, type ApprovalDecisionResult } from "@/server/modules/approvals/service";
 import { FUNNEL_CAMPAIGN_KINDS, insertFunnelCampaign } from "@/server/modules/campaigns/service";
-import { insertFunnelFromTemplate, mainStepIndex } from "@/server/modules/funnels/service";
+import { cashOnDeliveryFor, followupChannels } from "@/server/modules/followup-sequences/schema";
+import { findSequenceId, flowSequenceSummary, insertFlowSequence } from "@/server/modules/followup-sequences/service";
+import { insertComplementSteps, insertFunnelFromTemplate, mainStepIndex } from "@/server/modules/funnels/service";
 import { activeJobForFlow, cancelJob, enqueueJob } from "@/server/modules/jobs/service";
 import { createOfferInTx, draftOfferVersionWithAgent, findFlowOfferState, offerApprovalSnapshot, offerFacts, submitOfferForApproval } from "@/server/modules/offers/service";
+import { attachComplementPage, findFlowComplements, flowComplementsSummary, hasActiveComplements, insertFlowComplements, submitComplementaryOffer } from "@/server/modules/offers/complementary";
 import { slugify } from "@/server/modules/organizations/service";
+import { readDesign } from "@/server/modules/sales-pages/design";
+import { getSoleOwnerMode, getSoleOwnerStatus, SOLE_OWNER_RULE } from "@/server/modules/organizations/sole-owner";
 import {
   applyReviewWarnings,
   attachProductImages,
@@ -24,26 +29,30 @@ import {
   insertSalesPage,
   isPageCopywritten,
   readSalesPageForReview,
+  writeComplementCopy,
 } from "@/server/modules/sales-pages/service";
-import { COPY_SECTION_TYPES, hasPlaceholder } from "@/server/modules/sales-pages/content";
+import { COPY_SECTION_TYPES, hasPlaceholder, trustPendingNote } from "@/server/modules/sales-pages/content";
 import { funnelTemplate, funnelTemplateKeySchema, MAX_FUNNEL_STEPS, pageTemplate } from "@/server/modules/sales-pages/templates";
 import { assertCan, can, type TenantContext } from "@/server/permissions";
 import { boolFromForm, id } from "@/server/validation";
 import { shouldRelay, stepWorstCaseMs } from "./budget";
-import { agentFailureMessage, TIMEOUT_MESSAGE } from "./messages";
+import { agentFailureMessage, EXTRAS_MESSAGES, TIMEOUT_MESSAGE } from "./messages";
 import { AUTO_APPROVAL, getStep, initialSteps, nextPendingStep, readSteps, setStep, type FlowStep, type FlowStepKey, type FlowStepState } from "./steps";
 
 /**
  * Flujo «Crear embudo con IA»: oferta (estratega) → aprobación humana → embudo (recomendador) → diseño →
- * redacción → revisión de afirmaciones → campaña (asistente de campañas). Es una máquina de estados
+ * redacción → revisión de afirmaciones → campaña (asistente de campañas, con el anuncio gancho) →
+ * seguimiento (secuencia posventa de 5 mensajes en borrador) → ofertas complementarias (order bump, upsell y
+ * downsell con sus dos páginas cortas, en borrador y con precio propuesto). Es una máquina de estados
  * guardada en `SalesPageFlow`; cada tramo lo ejecuta el job `sales-page.flow` y se detiene en la
  * aprobación. El resultado es un embudo completo en borrador (sus páginas enlazadas por pasos) y una
  * campaña en borrador, sin presupuesto, con variantes de anuncio, publicación y email que llevan tráfico a
  * la primera página; `salesPageId` apunta a la página principal y el id de la campaña queda en el paso
  * «Campaña». Los flujos anteriores al paso «Embudo» siguen creando una sola página. Solo una persona
  * aprueba la oferta (vía `decideApproval`): en la pantalla del flujo o, si puede aprobar, por adelantado al
- * lanzarlo (el job aplica esa decisión suya, nunca una propia). El job no publica, no envía nada, no
- * activa campañas ni gasta dinero.
+ * lanzarlo (el job aplica esa decisión suya, nunca una propia), salvo en modo dueño único, donde la aprueba
+ * la regla del dueño (sole-owner:v1) dentro de `submitOfferForApproval`. El job no publica, no envía nada, no
+ * activa campañas ni gasta dinero: el anuncio gancho y la secuencia son borradores para copiar.
  */
 
 export const SALES_PAGE_FLOW_JOB = "sales-page.flow";
@@ -75,6 +84,10 @@ export interface SalesPageFlowView {
   pages: FlowPageView[];
   /** Campaña en borrador creada en el último paso, si existe. */
   campaign: { id: string; name: string; status: CampaignStatus; variants: number } | null;
+  /** Secuencia de seguimiento en borrador creada en el paso «Seguimiento», si existe. */
+  sequence: { id: string; messages: number; simulated: boolean } | null;
+  /** Ofertas complementarias creadas en el paso «Ofertas complementarias», si existen. */
+  complements: { offerId: string; count: number; approved: number; pending: number } | null;
   status: SalesPageFlowStatus;
   steps: FlowStep[];
   simulated: boolean;
@@ -168,11 +181,13 @@ async function flowCampaign(ctx: TenantContext, campaignId: string | undefined):
 
 async function toView(ctx: TenantContext, flow: FlowWithProduct): Promise<SalesPageFlowView> {
   const steps = readSteps(flow.steps);
-  const [job, snapshot, pages, campaign] = await Promise.all([
+  const [job, snapshot, pages, campaign, sequence, complements] = await Promise.all([
     flow.status === "QUEUED" || flow.status === "RUNNING" ? activeJobForFlow(ctx, SALES_PAGE_FLOW_JOB, flow.id) : Promise.resolve(null),
     flow.offerId ? offerApprovalSnapshot(ctx, flow.offerId) : Promise.resolve(null),
     flowPages(ctx, flow),
     flowCampaign(ctx, getStep(steps, "campaign").value),
+    flowSequenceSummary(ctx, getStep(steps, "sequence").value),
+    flowComplementsSummary(ctx, flow.id),
   ]);
   const funnelStep = getStep(steps, "funnel");
   const interrupted = (flow.status === "QUEUED" || flow.status === "RUNNING") && !job;
@@ -197,6 +212,8 @@ async function toView(ctx: TenantContext, flow: FlowWithProduct): Promise<SalesP
     funnelTemplateSource: funnelStep.value ? (funnelStep.requestedBy === "user" ? "user" : "agent") : null,
     pages,
     campaign,
+    sequence,
+    complements,
     status: flow.status,
     steps,
     simulated: flow.simulated,
@@ -251,11 +268,28 @@ export async function findActiveSalesPageFlow(ctx: TenantContext, productId: str
  * «Embudo» y el recomendador lo respeta. Si quien lo lanza puede aprobar y no pide revisar la oferta,
  * la aprueba por adelantado y el flujo no se detiene. Con un flujo activo lo devuelve sin tocar sus pasos.
  */
-export async function startSalesPageFlow(ctx: TenantContext, raw: unknown): Promise<{ flowId: string; existing: boolean; productId: string }> {
+/** Lanzamiento automático tras la importación automática de Descubrir (modo dueño único). */
+export interface FlowAutoLaunch {
+  trigger: "dropi.auto-import";
+  rule: typeof SOLE_OWNER_RULE;
+  candidateId: string;
+}
+
+export async function startSalesPageFlow(
+  ctx: TenantContext,
+  raw: unknown,
+  opts: { autoLaunch?: FlowAutoLaunch } = {},
+): Promise<{ flowId: string; existing: boolean; productId: string }> {
   assertCan(ctx, "data:write");
   assertCan(ctx, "ai:run");
   const { productId, funnelTemplate: requested, reviewOffer } = parseInput(flowStartSchema, raw);
-  const autoApproveOffer = !reviewOffer && ctx.actorType === "USER" && can(ctx, "approvals:decide");
+  const autoLaunch = opts.autoLaunch;
+  if (autoLaunch) {
+    // Solo la tarea de análisis (SYSTEM) en modo dueño único; nunca un agente ni una persona por esta vía.
+    if (ctx.actorType !== "SYSTEM") throw new ForbiddenError("El lanzamiento automático solo lo hace la tarea de análisis.");
+    if (!can(ctx, "approvals:decide") || !(await getSoleOwnerMode(ctx)).effective) throw new PolicyError("Modo dueño único no activo.");
+  }
+  const autoApproveOffer = autoLaunch ? !reviewOffer : !reviewOffer && ctx.actorType === "USER" && can(ctx, "approvals:decide");
   const plan = requested ? funnelTemplate(requested) : null;
   const product = await db.product.findFirst({ where: { id: productId, organizationId: ctx.organizationId }, select: { id: true, status: true } });
   if (!product) throw new NotFoundError("El producto");
@@ -272,11 +306,16 @@ export async function startSalesPageFlow(ctx: TenantContext, raw: unknown): Prom
       data: {
         organizationId: ctx.organizationId,
         productId,
-        steps: stepsJson(initialSteps({ funnelTemplate: plan?.key, funnelTemplateName: plan?.name, autoApproveOffer })),
+        steps: stepsJson(initialSteps({ funnelTemplate: plan?.key, funnelTemplateName: plan?.name, autoApproveOffer, autoApproveRule: autoLaunch ? autoLaunch.rule : undefined })),
         createdById: ctx.userId,
       },
     });
-    const metadata = { productId, autoApproveOffer, ...(plan ? { funnelTemplate: plan.key, requestedBy: "user" } : {}) };
+    const metadata = {
+      productId,
+      autoApproveOffer,
+      ...(plan ? { funnelTemplate: plan.key, requestedBy: "user" } : {}),
+      ...(autoLaunch ? { autoLaunch: true, rule: autoLaunch.rule, trigger: autoLaunch.trigger, candidateId: autoLaunch.candidateId, requestedBy: "system" } : {}),
+    };
     await audit(ctx, { action: "sales_page_flow.start", entityType: "SalesPageFlow", entityId: created.id, riskLevel: 1, metadata }, tx);
     return { flow: created, existing: false };
   });
@@ -529,9 +568,10 @@ async function runOfferStep({ ctx, flow, deps }: StepRun): Promise<StepOutcome &
 }
 
 /**
- * Paso 2: aprobación de la oferta. Si quien lanzó el flujo la aprobó por adelantado y sigue pudiendo
- * aprobar, se aplica su decisión (a su nombre y auditada). Si no, solicita la aprobación y pausa el flujo.
- * El job nunca decide por su cuenta.
+ * Paso 2: aprobación de la oferta. En modo dueño único, la regla del dueño la aprueba dentro de
+ * `submitOfferForApproval` (misma transacción). Si quien lanzó el flujo la aprobó por adelantado y sigue
+ * pudiendo aprobar, se aplica su decisión (a su nombre y auditada). Si no, solicita la aprobación y pausa
+ * el flujo. El job nunca decide por su cuenta.
  */
 async function runApprovalStep({ ctx, flow, steps }: StepRun): Promise<StepOutcome> {
   if (!flow.offerId) return { status: "FAILED", error: "El flujo no tiene oferta. Pulsa «Reanudar» para crearla." };
@@ -544,7 +584,20 @@ async function runApprovalStep({ ctx, flow, steps }: StepRun): Promise<StepOutco
     return { status: "SUCCEEDED", message: "La oferta ya tiene una versión aprobada." };
   }
   const approval = await submitOfferForApproval(ctx, flow.offerId);
-  const preApproved = getStep(steps, "approval").value === AUTO_APPROVAL && flow.createdById !== null && flow.createdById === ctx.userId;
+  if (approval.status === "APPROVED" && approval.autoApproved) {
+    // La regla del dueño ya la aprobó en la misma transacción: no hay decisión que simular.
+    return { status: "SUCCEEDED", message: "Oferta aprobada automáticamente en modo dueño único." };
+  }
+  const approvalStep = getStep(steps, "approval");
+  const preApproved = approvalStep.value === AUTO_APPROVAL && flow.createdById !== null && flow.createdById === ctx.userId;
+  if (preApproved && approvalStep.autoApproveRule === SOLE_OWNER_RULE) {
+    // Lanzado por la regla (Descubrir) y la regla no aprobó: decide una persona. Nunca se simula un USER.
+    if (!(await getSoleOwnerStatus(ctx)).soleOwner) {
+      // Si ya hay más de un miembro, la aprobación vuelve a ser de una persona (CA-51).
+      return { status: "WAITING", message: "Esperando la aprobación de una persona: la organización ya no tiene un único miembro." };
+    }
+    return { status: "WAITING", message: "Esperando la aprobación de una persona: el modo dueño único o su interruptor de ofertas está desactivado en Administración." };
+  }
   if (preApproved && can(ctx, "approvals:decide")) {
     // La decisión es de la persona que lanzó el flujo (con su rol actual), tomada al lanzarlo.
     const person: TenantContext = { ...ctx, actorType: "USER" };
@@ -686,15 +739,20 @@ function estimatesNote(count: number): string {
   return count ? ` ${count} ${count === 1 ? "valor estimado" : "valores estimados"} por la IA para confirmar.` : "";
 }
 
-/** Secciones activas con texto que conservan texto de guía entre corchetes (la publicación las bloquea). */
-async function placeholderSections(ctx: TenantContext, pageIds: string[]): Promise<number> {
-  let count = 0;
+/**
+ * Secciones activas con texto que conservan texto de guía entre corchetes (la publicación las bloquea) y
+ * nota de la prueba social y la urgencia pendientes de una persona.
+ */
+async function pendingTextNotes(ctx: TenantContext, pageIds: string[]): Promise<{ placeholders: number; trust: string }> {
+  let placeholders = 0;
+  const sections = [];
   for (const pageId of pageIds) {
     const page = await getSalesPage(ctx, pageId);
-    count += page.sections.filter((s) => s.enabled && COPY_SECTION_TYPES.includes(s.type)
+    placeholders += page.sections.filter((s) => s.enabled && COPY_SECTION_TYPES.includes(s.type)
       && [s.content.title, s.content.body, s.content.ctaLabel, ...s.content.items].some((text) => hasPlaceholder(text))).length;
+    sections.push(...page.sections);
   }
-  return count;
+  return { placeholders, trust: trustPendingNote(sections) };
 }
 
 function placeholderNote(count: number): string {
@@ -732,8 +790,9 @@ async function runCopyStep({ ctx, flow, steps, deps }: StepRun): Promise<StepOut
     last = result;
   }
   if (!last) return { status: "SUCCEEDED", message: "Las páginas ya estaban redactadas." };
+  const notes = await pendingTextNotes(ctx, pageIds);
   const message = (many ? `Texto redactado en ${written} ${written === 1 ? "página" : "páginas"} del embudo.` : "Texto redactado en las secciones activas.")
-    + estimatesNote(estimates) + placeholderNote(await placeholderSections(ctx, pageIds));
+    + estimatesNote(estimates) + placeholderNote(notes.placeholders) + notes.trust;
   return { status: "SUCCEEDED", message: message.slice(0, 500), agentRunId: last.runId, simulated };
 }
 
@@ -812,8 +871,9 @@ const campaignMessage = (name: string, created: number) =>
 
 /**
  * Paso 7: campaña. El asistente de campañas prepara anuncios, publicaciones y un email para llevar
- * tráfico a la primera página del embudo. Se guarda una campaña en BORRADOR, sin presupuesto ni fechas,
- * en la misma transacción que se marca el paso; si el flujo se canceló entretanto, no se guarda nada.
+ * tráfico a la primera página del embudo, y en la misma llamada el anuncio gancho (3 hooks, formato y
+ * prompts). Se guarda una campaña en BORRADOR, sin presupuesto ni fechas, en la misma transacción que se
+ * marca el paso; si el flujo se canceló entretanto, no se guarda nada.
  */
 async function runCampaignStep({ ctx, flow, steps, deps }: StepRun): Promise<StepOutcome> {
   const current = getStep(steps, "campaign");
@@ -824,7 +884,7 @@ async function runCampaignStep({ ctx, flow, steps, deps }: StepRun): Promise<Ste
   if (!offer) return { status: "FAILED", error: "La oferta no tiene una versión aprobada." };
   const pageIds = await flowPageIds(ctx, flow);
   const entry = pageIds[0]
-    ? await db.salesPage.findFirst({ where: { id: pageIds[0], organizationId: ctx.organizationId }, select: { id: true, kind: true, title: true } })
+    ? await db.salesPage.findFirst({ where: { id: pageIds[0], organizationId: ctx.organizationId }, select: { id: true, kind: true, title: true, design: true } })
     : null;
   const { product } = await productFacts(ctx, flow.productId);
   const capture = entry?.kind === "OPTIN";
@@ -841,6 +901,9 @@ async function runCampaignStep({ ctx, flow, steps, deps }: StepRun): Promise<Ste
     offer: offerFacts(offer.name, offer.currentVersion),
     kinds: [...FUNNEL_CAMPAIGN_KINDS],
     variantsPerKind: 2,
+    adKit: true,
+    product: { name: product.name, type: product.type },
+    accent: entry ? readDesign(entry.design).accent : null,
   }, { deps });
   if (result.status !== "SUCCEEDED" || !result.output) return agentFailed(result);
   const output = result.output;
@@ -860,6 +923,133 @@ async function runCampaignStep({ ctx, flow, steps, deps }: StepRun): Promise<Ste
   return { status: "SUCCEEDED", message: campaignMessage(campaign.name, created), value: campaign.id, agentRunId: result.runId, simulated: result.simulated };
 }
 
+const sequenceMessage = (preferred: "EMAIL" | "WHATSAPP") =>
+  `Secuencia en borrador de 5 mensajes (canal preferido: ${label("followupChannel", preferred)}). No se envía: cópiala desde la ficha del producto.`;
+
+/**
+ * Paso 8: seguimiento. El redactor de secuencias prepara 5 mensajes posventa (entrega, activación o uso,
+ * reseña real, recompra y referidos) según el tipo de producto y el pago contra entrega. Se guardan en
+ * BORRADOR en la misma transacción que se marca el paso; si el flujo se canceló entretanto, no se guarda
+ * nada. No se envía ningún mensaje.
+ */
+async function runSequenceStep({ ctx, flow, steps, deps }: StepRun): Promise<StepOutcome> {
+  const current = getStep(steps, "sequence");
+  if (current.value && (await findSequenceId(ctx, current.value))) {
+    return { status: "SUCCEEDED", message: current.message ?? "La secuencia ya estaba creada.", value: current.value };
+  }
+  const offer = await approvedOffer(ctx, flow);
+  if (!offer) return { status: "FAILED", error: "La oferta no tiene una versión aprobada." };
+  const { product, designFacts } = await productFacts(ctx, flow.productId);
+  const cashOnDelivery = cashOnDeliveryFor(product);
+  const { allowed, preferred } = followupChannels({ type: product.type, cashOnDelivery });
+  const pageIds = await flowPageIds(ctx, flow);
+  const thankYou = pageIds.length
+    ? await db.salesPage.findFirst({ where: { id: { in: pageIds }, organizationId: ctx.organizationId, kind: "THANK_YOU" }, select: { title: true } })
+    : null;
+
+  await assertStillRunning(ctx, flow.id);
+  const result = await runAgent(ctx, "followup-sequence", {
+    product: designFacts,
+    offer: offerFacts(offer.name, offer.currentVersion),
+    cashOnDelivery,
+    allowedChannels: allowed,
+    preferredChannel: preferred,
+    thankYouPageTitle: thankYou?.title ?? null,
+  }, { deps });
+  if (result.status !== "SUCCEEDED" || !result.output) return agentFailed(result);
+  const output = result.output;
+
+  const finishedAt = new Date().toISOString();
+  const message = sequenceMessage(preferred);
+  const sequence = await db.$transaction(async (tx) => {
+    const created = await insertFlowSequence(ctx, tx, {
+      productId: flow.productId, offerId: offer.id, flowId: flow.id, productType: product.type, cashOnDelivery,
+    }, { runId: result.runId, simulated: result.simulated, output });
+    const next = setStep(steps, "sequence", {
+      status: "SUCCEEDED", message, value: created.id, agentRunId: result.runId, simulated: result.simulated, finishedAt, error: undefined,
+    });
+    const { count } = await tx.salesPageFlow.updateMany({ where: { id: flow.id, organizationId: ctx.organizationId, status: "RUNNING" }, data: { steps: stepsJson(next) } });
+    if (count === 0) throw new PolicyError(NOT_RUNNING); // revierte la secuencia
+    return created;
+  });
+  return { status: "SUCCEEDED", message, value: sequence.id, agentRunId: result.runId, simulated: result.simulated };
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/**
+ * Paso 9: ofertas complementarias. Una sola ejecución del estratega de ofertas complementarias propone el order
+ * bump, el upsell y el downsell (con precio PROPUESTO) y el texto de las dos páginas cortas. En una transacción se
+ * guardan las 3 ofertas en borrador, se crean las páginas de upsell y downsell tras la de venta (venta → upsell →
+ * downsell → resto) y se marca el paso; si el flujo se canceló entretanto, no se guarda nada. Después, una
+ * transacción por oferta pide su aprobación: en modo dueño único con el interruptor de ofertas, la regla
+ * sole-owner:v1 la aprueba; si no, queda pendiente de una persona. El agente no aprueba ni pone enlaces de pago.
+ */
+async function runExtrasStep({ ctx, flow, steps, deps }: StepRun): Promise<StepOutcome> {
+  if ((await findFlowComplements(ctx, flow.id)).length) return { status: "SUCCEEDED", message: EXTRAS_MESSAGES.alreadyCreated, value: flow.offerId ?? undefined };
+  const { product, designFacts } = await productFacts(ctx, flow.productId);
+  if (product.type === "SERVICE") return { status: "SKIPPED", message: EXTRAS_MESSAGES.service };
+  const main = flow.salesPageId
+    ? await db.salesPage.findFirst({ where: { id: flow.salesPageId, organizationId: ctx.organizationId }, select: { funnelId: true } })
+    : null;
+  const sales = main?.funnelId
+    ? await db.salesPage.findFirst({ where: { funnelId: main.funnelId, organizationId: ctx.organizationId, kind: "SALES", status: { not: "ARCHIVED" } }, select: { id: true, design: true } })
+    : null;
+  if (!main?.funnelId || !sales) return { status: "SKIPPED", message: EXTRAS_MESSAGES.noSalesPage };
+  const funnelId = main.funnelId;
+  const offer = await approvedOffer(ctx, flow);
+  if (!offer) return { status: "FAILED", error: "La oferta no tiene una versión aprobada." };
+  if (await hasActiveComplements(ctx, offer.id)) return { status: "SKIPPED", message: EXTRAS_MESSAGES.alreadyHasComplements };
+
+  await reportProgress(ctx, flow.id, steps, "extras", EXTRAS_MESSAGES.running);
+  const version = offer.currentVersion;
+  const result = await runAgent(ctx, "offer-complements", {
+    product: { ...designFacts, type: product.type },
+    offer: { ...offerFacts(offer.name, version), name: offer.name, purchaseConditions: version.purchaseConditions },
+    accent: readDesign(sales.design).accent,
+  }, { deps });
+  if (result.status !== "SUCCEEDED" || !result.output) return agentFailed(result);
+  const output = result.output;
+
+  const finishedAt = new Date().toISOString();
+  const created = await db.$transaction(async (tx) => {
+    const rows = await insertFlowComplements(ctx, tx, {
+      offerId: offer.id, productId: product.id, flowId: flow.id, currency: version.currency, runId: result.runId, simulated: result.simulated, output,
+    });
+    const pages = await insertComplementSteps(ctx, tx, { funnelId, productId: product.id, name: product.name, slugBase: (slugify(product.name) || "pagina").slice(0, 50) });
+    for (const [kind, pageId, copy] of [["UPSELL", pages.upsellPageId, output.upsell.page], ["DOWNSELL", pages.downsellPageId, output.downsell.page]] as const) {
+      await attachComplementPage(ctx, tx, rows[kind].id, pageId);
+      await writeComplementCopy(ctx, pageId, { ...copy, runId: result.runId, simulated: result.simulated }, tx);
+    }
+    const next = setStep(steps, "extras", { status: "SUCCEEDED", message: EXTRAS_MESSAGES.created, value: offer.id, agentRunId: result.runId, simulated: result.simulated, finishedAt, error: undefined });
+    const { count } = await tx.salesPageFlow.updateMany({ where: { id: flow.id, organizationId: ctx.organizationId, status: "RUNNING" }, data: { steps: stepsJson(next) } });
+    if (count === 0) throw new PolicyError(NOT_RUNNING); // revierte ofertas, páginas y auditoría
+    return rows;
+  });
+
+  // Una solicitud por oferta, cada una en su transacción: un fallo deja esa oferta en borrador y no detiene el resto.
+  let approved = 0;
+  let pending = 0;
+  const failed: string[] = [];
+  for (const kind of ["ORDER_BUMP", "UPSELL", "DOWNSELL"] as const) {
+    try {
+      const approval = await submitComplementaryOffer(ctx, created[kind].id);
+      if (approval.status === "APPROVED") approved += 1;
+      else pending += 1;
+    } catch (error) {
+      if (!(error instanceof AppError)) throw error;
+      failed.push(label("complementaryOfferKind", kind).toLowerCase());
+    }
+  }
+  const counts = [approved ? plural(approved, "aprobada", "aprobadas") : "", pending ? plural(pending, "pendiente de aprobación", "pendientes de aprobación") : ""].filter(Boolean).join(" · ");
+  const message = [
+    EXTRAS_MESSAGES.created,
+    counts ? `${counts}.` : "",
+    ...failed.map((kind) => `El ${kind} quedó en borrador: pide su aprobación desde la ficha de la oferta.`),
+  ].filter(Boolean).join(" ").slice(0, 500);
+  return { status: "SUCCEEDED", message, value: offer.id, agentRunId: result.runId, simulated: result.simulated };
+}
+
 const STEP_RUNNERS: Record<FlowStepKey, (run: StepRun) => Promise<StepOutcome & { offerId?: string }>> = {
   offer: runOfferStep,
   approval: runApprovalStep,
@@ -868,6 +1058,8 @@ const STEP_RUNNERS: Record<FlowStepKey, (run: StepRun) => Promise<StepOutcome & 
   copy: runCopyStep,
   review: runReviewStep,
   campaign: runCampaignStep,
+  sequence: runSequenceStep,
+  extras: runExtrasStep,
 };
 
 function jobResult(flow: SalesPageFlow, notes: string[]): FlowJobResult {

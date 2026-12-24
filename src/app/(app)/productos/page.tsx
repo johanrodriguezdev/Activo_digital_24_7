@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ChevronDown, Download, LayoutGrid, Package, Rows3, SlidersHorizontal } from "lucide-react";
+import { ChevronDown, Compass, Download, LayoutGrid, Package, Rows3, SlidersHorizontal } from "lucide-react";
 import clsx from "clsx";
 import { Thumbnail } from "@/components/media";
 import {
@@ -117,7 +117,15 @@ export default async function ProductsPage({ searchParams }: { searchParams: Pro
         icon={Package}
         title="Productos"
         description="Catálogo con costes, proveedor y rentabilidad por unidad. El margen unitario no incluye publicidad ni costes fijos."
-        actions={canWrite ? <LinkButton href="/productos/nuevo">Nuevo producto</LinkButton> : null}
+        actions={
+          <>
+            <LinkButton variant="secondary" href="/productos/descubrir">
+              <Compass className="h-4 w-4" strokeWidth={ICON_STROKE} aria-hidden />
+              Descubrir
+            </LinkButton>
+            {canWrite ? <LinkButton href="/productos/nuevo">Nuevo producto</LinkButton> : null}
+          </>
+        }
       />
 
       {stockAlerts > 0 && !lowStockFilter ? (

@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { ArrowDown, ArrowRight, Check, CheckCircle2, ChevronDown, Gift, PackageCheck, ShieldCheck, X } from "lucide-react";
+import { ArrowDown, ArrowRight, CalendarClock, Check, CheckCircle2, ChevronDown, CircleAlert, Gift, PackageCheck, Quote, ShieldCheck, X } from "lucide-react";
 import type { SalesPageKind, SectionType } from "@/generated/prisma/enums";
 import { formatMoney } from "@/lib/format";
 import { isSafeImageUrl, isSafeLink, NEXT_STEP_LINK, parseFaq, productImageId, videoEmbedUrl, type SectionContent } from "@/server/modules/sales-pages/content";
@@ -17,6 +17,14 @@ import { accentForeground, FONTS, readDesign, THEMES, WIDTHS, type PageDesign } 
  * funciona → qué recibes → precio → dudas → cierre; y botones intermedios que llevan al precio o al
  * formulario. Solo con datos reales: el precio, la garantía y los bonos salen de la oferta aprobada. No hay
  * reseñas, contadores, precios tachados ni cuentas atrás.
+ *
+ * Método PAS: agitación y mecanismo único tras el problema; la prueba social y la urgencia solo muestran el
+ * texto que escribió una persona (sin estrellas, contadores ni relojes). La imagen sugerida de cada sección
+ * (`imageBrief`, `imagePrompt`) es material de trabajo: este archivo nunca la lee.
+ *
+ * Upsell y downsell: páginas cortas con la decisión en un solo bloque («Sí, lo quiero» y, debajo, el rechazo
+ * neutro «No, gracias» como enlace de texto). Sin barra fija de compra ni botones intermedios, para no presionar
+ * más el «sí» que el «no». La antesala no afirma que hubo una compra: la app no lo sabe.
  */
 
 export interface ViewSection {
@@ -222,6 +230,11 @@ export function LeadFormMock({ section, theme, privacyPolicyUrl }: { section: Vi
   );
 }
 
+/** Antesala fija de la portada de upsell y downsell (no afirma que hubo compra). */
+const COMPLEMENT_EYEBROW: Partial<Record<SalesPageKind, string>> = { UPSELL: "Antes de terminar", DOWNSELL: "Una opción más sencilla" };
+
+const isComplementKind = (kind: SalesPageKind) => kind === "UPSELL" || kind === "DOWNSELL";
+
 /** Datos de toda la página que necesitan varias secciones (la portada resume, el precio enumera…). */
 interface PageContext {
   kind: SalesPageKind;
@@ -267,8 +280,11 @@ function Hero({ section, page }: SectionProps) {
   const { content } = section;
   const { kind, offer, theme, resolveLink, productImageSrc, showPrice, benefits, features, heroForm, jump } = page;
   const image = imageSrc(content.mediaUrl, productImageSrc);
-  const title = content.title ? <h1 className={`text-balance text-4xl font-extrabold leading-[1.06] tracking-[-0.02em] @xl:text-5xl @4xl:text-6xl ${theme.heading}`}>{content.title}</h1> : null;
-  const price = showPrice && offer ? <PriceTag offer={offer} theme={theme} /> : null;
+  const eyebrow = COMPLEMENT_EYEBROW[kind];
+  const heading = content.title ? <h1 className={`text-balance text-4xl font-extrabold leading-[1.06] tracking-[-0.02em] @xl:text-5xl @4xl:text-6xl ${theme.heading}`}>{content.title}</h1> : null;
+  const title = eyebrow && heading ? <div className="flex flex-col gap-3"><span className={EYEBROW}>{eyebrow}</span>{heading}</div> : heading;
+  // En upsell y downsell el precio va solo junto a la decisión (sección de precio), no en la portada.
+  const price = showPrice && offer && !isComplementKind(kind) ? <PriceTag offer={offer} theme={theme} /> : null;
   const perks = showPrice && offer ? <OfferPerks offer={offer} theme={theme} /> : null;
   const ownCta = ctaHref(section, resolveLink) ? <CtaButton section={section} resolveLink={resolveLink} /> : null;
   // Sin botón propio, la portada lleva al precio o al formulario: nunca se queda sin siguiente paso.
@@ -396,14 +412,122 @@ function Problem({ section, page }: SectionProps) {
   );
 }
 
+/** Agitación: el titular a la izquierda (al revés que el problema) y la lista en tarjeta, con el acento suave. */
+function Agitation({ section, page }: SectionProps) {
+  const { content } = section;
+  const { theme } = page;
+  const cta = ctaHref(section, page.resolveLink) ? <CtaButton section={section} resolveLink={page.resolveLink} /> : null;
+  if (!content.items.length) {
+    return (
+      <div className="mx-auto flex max-w-2xl flex-col items-center gap-6 text-center">
+        <Heading title={content.title} theme={theme} />
+        <Paragraphs text={content.body} className={`text-lg leading-relaxed ${theme.muted}`} />
+        {cta}
+      </div>
+    );
+  }
+  return (
+    <div className="grid items-center gap-10 @3xl:grid-cols-2 @3xl:gap-14">
+      <div className="flex flex-col gap-5">
+        <Heading title={content.title} theme={theme} center={false} />
+        <Paragraphs text={content.body} className={`text-lg leading-relaxed ${theme.muted}`} />
+        {cta ? <div className="hidden @3xl:block">{cta}</div> : null}
+      </div>
+      <ul className={`flex flex-col gap-3 rounded-2xl border p-6 @xl:p-8 ${CARD_SHADOW} ${theme.card}`}>
+        {content.items.map((item, i) => (
+          <li key={i} className="flex gap-3">
+            <span aria-hidden className={`inline-flex size-6 shrink-0 items-center justify-center rounded-full text-[var(--accent)] ${ACCENT_SOFT}`}>
+              <CircleAlert className="size-3.5" strokeWidth={2.5} />
+            </span>
+            <span className={theme.muted}><LeadText text={item} /></span>
+          </li>
+        ))}
+      </ul>
+      {cta ? <div className="@3xl:hidden">{cta}</div> : null}
+    </div>
+  );
+}
+
+/** Mecanismo único: su nombre como titular, el porqué y los pilares numerados en tarjetas. */
+function Mechanism({ section, page }: SectionProps) {
+  const { content } = section;
+  const { theme } = page;
+  return (
+    <div className="flex flex-col items-center gap-8">
+      <Heading title={content.title} theme={theme} eyebrow="Cómo funciona" />
+      <Paragraphs text={content.body} className={`max-w-2xl text-center text-lg leading-relaxed ${theme.muted}`} />
+      {content.items.length ? (
+        <ol className={`grid w-full gap-4 ${columns(content.items.length)}`}>
+          {content.items.map((item, i) => (
+            <li key={i} className={`flex flex-col gap-3 rounded-2xl border p-5 @xl:p-6 ${CARD_SHADOW} ${theme.card}`}>
+              <span aria-hidden className={`inline-flex size-11 items-center justify-center rounded-xl text-lg font-extrabold tabular-nums text-[var(--accent)] ${ACCENT_SOFT}`}>{i + 1}</span>
+              <span className={theme.muted}><LeadText text={item} /></span>
+            </li>
+          ))}
+        </ol>
+      ) : null}
+      <CtaButton section={section} resolveLink={page.resolveLink} />
+    </div>
+  );
+}
+
+/** Prueba social: citas reales «Cita | Autor» escritas por una persona. Sin estrellas, contadores ni fotos generadas. */
+function SocialProof({ section, page }: SectionProps) {
+  const { content } = section;
+  const { theme } = page;
+  const quotes = parseFaq(content.items);
+  return (
+    <div className="flex flex-col items-center gap-8">
+      <Heading title={content.title} theme={theme} />
+      <Paragraphs text={content.body} className={`max-w-2xl text-center ${theme.muted}`} />
+      {quotes.length ? (
+        <ul className={`grid w-full gap-4 ${columns(quotes.length)}`}>
+          {quotes.map((q, i) => (
+            <li key={i}>
+              <figure className={`flex h-full flex-col gap-4 rounded-2xl border p-6 ${CARD_SHADOW} ${theme.card}`}>
+                <Quote aria-hidden className="size-6 text-[var(--accent)]" />
+                <blockquote className={`flex-1 whitespace-pre-line text-lg leading-relaxed ${theme.heading}`}>{q.question}</blockquote>
+                {q.answer ? <figcaption className={`text-sm font-semibold ${theme.muted}`}>— {q.answer}</figcaption> : null}
+              </figure>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+/** Urgencia real (fecha de cierre, cupos, stock o bono limitado) escrita por una persona. Sin cuenta atrás ni JavaScript. */
+function Urgency({ section, page }: SectionProps) {
+  const { content } = section;
+  const { theme, resolveLink } = page;
+  return (
+    <div className={`mx-auto flex max-w-3xl flex-col items-center gap-5 rounded-2xl border-2 p-6 text-center @xl:flex-row @xl:items-start @xl:gap-6 @xl:p-8 @xl:text-left ${theme.card} border-[var(--accent)]!`}>
+      <span aria-hidden className={`inline-flex size-14 shrink-0 items-center justify-center rounded-full text-[var(--accent)] ${ACCENT_SOFT}`}>
+        <CalendarClock className="size-7" />
+      </span>
+      <div className="flex w-full flex-col gap-3">
+        {content.title ? <h2 className={`text-balance text-2xl font-extrabold tracking-tight @xl:text-3xl ${theme.heading}`}>{content.title}</h2> : null}
+        <Paragraphs text={content.body} className={`text-lg leading-relaxed ${theme.muted}`} />
+        {ctaHref(section, resolveLink) ? <div className="mt-2"><CtaButton section={section} resolveLink={resolveLink} /></div> : null}
+      </div>
+    </div>
+  );
+}
+
 function Pricing({ section, page }: SectionProps) {
   const { content } = section;
-  const { offer, theme, resolveLink, features } = page;
-  const included = content.items.length ? content.items : features;
-  const bonuses = offer?.bonuses ?? [];
+  const { offer, theme, resolveLink, features, kind } = page;
+  const complement = isComplementKind(kind);
+  // Upsell y downsell: caja compacta (lo que incluye ya va justo encima, en «Qué incluye»).
+  const included = complement ? [] : content.items.length ? content.items : features;
+  const bonuses = complement ? [] : (offer?.bonuses ?? []);
+  const missingPrice = complement
+    ? <p className="text-sm font-medium text-amber-700">Precio pendiente de aprobación</p>
+    : <p className="text-sm text-amber-600">Sin oferta aprobada: el precio se mostrará cuando se vincule una.</p>;
   const priceBox = (
     <div className="flex flex-col items-center gap-4 text-center">
-      {offer ? <PriceTag offer={offer} theme={theme} size="lg" /> : <p className="text-sm text-amber-600">Sin oferta aprobada: el precio se mostrará cuando se vincule una.</p>}
+      {offer ? <PriceTag offer={offer} theme={theme} size="lg" /> : missingPrice}
       <CtaButton section={section} resolveLink={resolveLink} wide />
       {offer?.guarantee ? <p className={`flex items-start gap-2 text-left text-sm ${theme.muted}`}><ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-[var(--accent)]" /> {offer.guarantee}</p> : null}
     </div>
@@ -460,6 +584,14 @@ function Section(props: SectionProps) {
       return <Hero {...props} />;
     case "VALUE_PROPOSITION":
       return <Problem {...props} />;
+    case "AGITATION":
+      return <Agitation {...props} />;
+    case "MECHANISM":
+      return <Mechanism {...props} />;
+    case "SOCIAL_PROOF":
+      return <SocialProof {...props} />;
+    case "URGENCY":
+      return <Urgency {...props} />;
     case "BENEFITS":
       return (
         <div className="flex flex-col items-center gap-8">
@@ -637,6 +769,22 @@ function Section(props: SectionProps) {
     }
     case "LEAD_FORM":
       return <LeadFormCard section={section} page={page} />;
+    case "DECLINE": {
+      // Rechazo neutro: enlace de texto (no botón), del color atenuado del tema, en la misma franja que el precio.
+      // Mismo destino que los botones (en la página pública, la ruta que lleva al siguiente paso).
+      const href = ctaHref(section, resolveLink);
+      if (!href) return null;
+      return (
+        <div className="flex justify-center">
+          <a
+            href={href}
+            className={`inline-flex min-h-11 items-center justify-center rounded-md px-4 text-base underline decoration-current/40 underline-offset-4 transition hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current ${theme.muted}`}
+          >
+            {content.ctaLabel || "No, gracias"}
+          </a>
+        </div>
+      );
+    }
     case "CTA":
       // Franja del color de acento: el texto usa el color legible calculado para ese acento. Recuerda el precio.
       return (
@@ -675,9 +823,9 @@ function isVisible(section: ViewSection, productImageSrc?: SalesPageViewProps["p
 }
 
 /** Secciones tras las que puede ir un botón intermedio al precio o al formulario. */
-const JUMP_AFTER: readonly SectionType[] = ["VALUE_PROPOSITION", "BENEFITS", "FEATURES", "STEPS", "IMAGE", "VIDEO", "BONUSES", "FAQ"];
+const JUMP_AFTER: readonly SectionType[] = ["VALUE_PROPOSITION", "AGITATION", "MECHANISM", "BENEFITS", "FEATURES", "STEPS", "IMAGE", "VIDEO", "SOCIAL_PROOF", "BONUSES", "FAQ"];
 /** Secciones que ya llevan a la acción: no necesitan un botón intermedio justo antes ni justo después. */
-const ACTION_TYPES: readonly SectionType[] = ["HERO", "PRICING", "LEAD_FORM", "CTA"];
+const ACTION_TYPES: readonly SectionType[] = ["HERO", "PRICING", "LEAD_FORM", "CTA", "URGENCY", "DECLINE"];
 
 /**
  * Fondo de cada franja (alternando, salvo portada y llamada final), lado de cada imagen con texto y dónde
@@ -688,9 +836,12 @@ function layout(sections: ViewSection[], hasJump: boolean, resolveLink: Link): {
   let bands = 0;
   let images = 0;
   let sinceAction = 0;
+  let previous: Tone = "plain";
   return sections.map((section, i) => {
     const flip = section.type === "IMAGE" && Boolean(section.content.body) && images++ % 2 === 1;
-    const tone: Tone = section.type === "HERO" ? "hero" : section.type === "CTA" ? "accent" : bands++ % 2 === 0 ? "band" : "plain";
+    // El rechazo comparte la franja de la sección anterior (el precio): las dos opciones son una sola decisión.
+    const tone: Tone = section.type === "DECLINE" ? previous : section.type === "HERO" ? "hero" : section.type === "CTA" ? "accent" : bands++ % 2 === 0 ? "band" : "plain";
+    previous = tone;
     const acts = ACTION_TYPES.includes(section.type) || ctaHref(section, resolveLink) !== null;
     sinceAction = acts ? 0 : sinceAction + 1;
     const next = sections[i + 1];
@@ -698,6 +849,13 @@ function layout(sections: ViewSection[], hasJump: boolean, resolveLink: Link): {
     if (jump) sinceAction = 0;
     return { section, tone, flip, jump };
   });
+}
+
+/** Relleno vertical de cada franja. El precio y el rechazo que lo sigue quedan juntos (12–16 px entre ellos). */
+function sectionPadding(type: SectionType, tone: Tone, beforeDecline: boolean): string {
+  if (type === "DECLINE") return "pt-3 pb-12 @3xl/pagina:pt-4 @3xl/pagina:pb-20";
+  if (beforeDecline) return "pt-12 pb-0 @3xl/pagina:pt-20";
+  return tone === "hero" ? "py-12 @3xl/pagina:py-24" : "py-12 @3xl/pagina:py-20";
 }
 
 const TONE_CLASS: Record<Tone, (theme: Theme) => string> = {
@@ -782,7 +940,9 @@ export function SalesPageView({ offer, sections, design, kind, brand, funnelStep
   const hero = visible.find((s) => s.type === "HERO");
   // En captación, el primer formulario sube a la portada para estar a la vista sin desplazarse.
   const heroForm = pageKind === "OPTIN" && hero && form ? form : null;
-  const jump: Jump | null = pricing && ctaHref(pricing, resolveLink)
+  const complement = isComplementKind(pageKind);
+  // Upsell y downsell: sin accesos directos al precio (la página es corta y la decisión va en un solo bloque).
+  const jump: Jump | null = complement ? null : pricing && ctaHref(pricing, resolveLink)
     ? { href: "#comprar", label: pricing.content.ctaLabel ?? "Ver precio" }
     : form ? { href: `#form-${form.id}`, label: form.content.ctaLabel ?? "Quiero recibirlo" } : null;
   const page: PageContext = {
@@ -804,15 +964,15 @@ export function SalesPageView({ offer, sections, design, kind, brand, funnelStep
   return (
     <div style={style} className={`@container/pagina ${theme.page} ${FONTS[d.font].className}`}>
       {brand ? <TopBar brand={brand} steps={funnelSteps ?? null} jump={pageKind === "THANK_YOU" ? null : jump} theme={theme} width={width} offer={offer} showPrice={Boolean(pricing)} /> : null}
-      {layout(rendered, Boolean(jump) && pageKind !== "THANK_YOU", resolveLink).map(({ section, tone, flip, jump: withJump }) => (
+      {layout(rendered, Boolean(jump) && pageKind !== "THANK_YOU", resolveLink).map(({ section, tone, flip, jump: withJump }, i, all) => (
         <div key={section.id} className={TONE_CLASS[tone](theme)}>
-          <section className={`@container mx-auto ${width} px-4 ${tone === "hero" ? "py-12 @3xl/pagina:py-24" : "py-12 @3xl/pagina:py-20"}`}>
+          <section className={`@container mx-auto ${width} px-4 ${sectionPadding(section.type, tone, all[i + 1]?.section.type === "DECLINE")}`}>
             <Section section={section} page={page} flip={flip} />
             {withJump && jump ? <div className="mt-10 flex justify-center"><JumpButton jump={jump} /></div> : null}
           </section>
         </div>
       ))}
-      {stickyCta && pricing ? <StickyBuyBar pricing={pricing} offer={offer} theme={theme} resolveLink={resolveLink} /> : null}
+      {stickyCta && pricing && !complement ? <StickyBuyBar pricing={pricing} offer={offer} theme={theme} resolveLink={resolveLink} /> : null}
       {stickyCta && !pricing && form && pageKind === "OPTIN" ? (
         <StickyBar theme={theme} offer={null}>
           <a href={`#form-${form.id}`} className={BAR_BUTTON}>{form.content.ctaLabel ?? "Quiero recibirlo"} <ArrowDown aria-hidden className="size-4" /></a>

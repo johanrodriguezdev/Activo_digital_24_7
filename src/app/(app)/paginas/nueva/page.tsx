@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { ActionForm, FormActions, FormSection, RadioCardsField, SelectField, SubmitButton, TextField } from "@/components/form";
-import { Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
+import { Badge, Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
 import { label } from "@/lib/labels";
 import { listOfferOptions } from "@/server/modules/offers/service";
 import { listProductOptions } from "@/server/modules/products/service";
@@ -17,7 +17,7 @@ export default async function NewSalesPagePage({ searchParams }: { searchParams:
   const [products, offers] = await Promise.all([listProductOptions(tenant), listOfferOptions(tenant)]);
   const offerId = param(params, "oferta");
   const offer = offers.find((o) => o.id === offerId);
-  const selected = PAGE_TEMPLATES.some((t) => t.key === param(params, "plantilla")) ? param(params, "plantilla") : "venta-completa";
+  const selected = PAGE_TEMPLATES.some((t) => t.key === param(params, "plantilla")) ? param(params, "plantilla") : "venta-pas";
 
   return (
     <>
@@ -30,7 +30,7 @@ export default async function NewSalesPagePage({ searchParams }: { searchParams:
       ) : (
         <Card>
           <ActionForm action={createSalesPageAction} className="flex flex-col gap-6">
-            <FormSection title="Plantilla" description="Las secciones con las que empieza la página. Podrás activarlas, ordenarlas y editarlas después." columns={1}>
+            <FormSection title="Plantilla" description="Las secciones con las que empieza la página. Podrás activarlas, ordenarlas y editarlas después. Las plantillas no traen cifras, testimonios ni garantías. En «Venta PAS», la prueba social y la urgencia empiezan desactivadas: actívalas solo con datos reales." columns={1}>
               <RadioCardsField
                 hideLegend
                 name="template"
@@ -38,11 +38,18 @@ export default async function NewSalesPagePage({ searchParams }: { searchParams:
                 className="sm:col-span-2"
                 gridClassName="sm:grid-cols-2 lg:grid-cols-3"
                 defaultValue={selected}
-                options={PAGE_TEMPLATES.map((t) => ({
+                // Upsell y downsell solo los crea «Crear embudo con IA», junto a su oferta complementaria.
+                options={PAGE_TEMPLATES.filter((t) => t.kind !== "UPSELL" && t.kind !== "DOWNSELL").map((t) => ({
                   value: t.key,
-                  title: <>{t.name} <span className="font-normal text-slate-500">· {label("salesPageKind", t.kind)}</span></>,
+                  title: <>{t.name} <span className="font-normal text-slate-500">· {label("salesPageKind", t.kind)}</span>{t.key === "venta-pas" ? <> <Badge tone="blue">Recomendada</Badge></> : null}</>,
                   description: t.description,
-                  meta: t.sections.filter((s) => s.enabled).map((s) => label("sectionType", s.type)).join(" · "),
+                  // Activas y, en otra línea, las que empiezan desactivadas (para no esconder prueba social ni urgencia).
+                  meta: (
+                    <>
+                      <span className="block">{t.sections.filter((s) => s.enabled).map((s) => label("sectionType", s.type)).join(" · ")}</span>
+                      {t.sections.some((s) => !s.enabled) ? <span className="block">Desactivadas: {t.sections.filter((s) => !s.enabled).map((s) => label("sectionType", s.type)).join(", ")}</span> : null}
+                    </>
+                  ),
                 }))}
               />
             </FormSection>

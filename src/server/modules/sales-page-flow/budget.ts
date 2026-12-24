@@ -20,7 +20,11 @@ export function agentWorstCaseMs(key: ModelAgentKey): number {
   return maxAttempts * timeoutMs + waits;
 }
 
-/** Peor caso de un paso: offer → estratega; approval → 0; funnel → recomendador; design/copy/review → páginas × agente; campaign → asistente de campañas. */
+/**
+ * Peor caso de un paso: offer → estratega; approval → 0; funnel → recomendador; design/copy/review → páginas × agente;
+ * campaign → asistente de campañas; sequence → redactor de secuencias; extras → estratega de ofertas complementarias
+ * (una sola ejecución: las 3 ofertas y las 2 páginas cortas).
+ */
 export function stepWorstCaseMs(key: FlowStepKey, pages: number): number {
   const count = Math.max(1, pages);
   switch (key) {
@@ -31,6 +35,8 @@ export function stepWorstCaseMs(key: FlowStepKey, pages: number): number {
     case "copy": return count * agentWorstCaseMs("copywriter");
     case "review": return count * agentWorstCaseMs("claims-reviewer");
     case "campaign": return agentWorstCaseMs("campaign-assistant");
+    case "sequence": return agentWorstCaseMs("followup-sequence");
+    case "extras": return agentWorstCaseMs("offer-complements");
   }
 }
 

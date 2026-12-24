@@ -5,13 +5,19 @@ import { z } from "zod";
  * puras: no tocan la base de datos.
  */
 
-export const FLOW_STEP_KEYS = ["offer", "approval", "funnel", "design", "copy", "review", "campaign"] as const;
+export const FLOW_STEP_KEYS = ["offer", "approval", "funnel", "design", "copy", "review", "campaign", "sequence", "extras"] as const;
 /** Pasos de los flujos creados antes de que existiera el paso «Embudo» (crean una sola página). */
 const LEGACY_STEP_KEYS = ["offer", "approval", "design", "copy", "review"] as const;
 /** Pasos de los flujos creados antes de que existiera el paso «Campaña». */
 const PRE_CAMPAIGN_STEP_KEYS = ["offer", "approval", "funnel", "design", "copy", "review"] as const;
+/** Pasos de los flujos creados antes de que existiera el paso «Seguimiento». */
+const PRE_SEQUENCE_STEP_KEYS = ["offer", "approval", "funnel", "design", "copy", "review", "campaign"] as const;
+/** Pasos de los flujos creados antes de que existiera el paso «Ofertas complementarias». */
+const PRE_EXTRAS_STEP_KEYS = ["offer", "approval", "funnel", "design", "copy", "review", "campaign", "sequence"] as const;
 export const LEGACY_FUNNEL_MESSAGE = "Flujo anterior a los embudos: crea solo la página de venta.";
 export const LEGACY_CAMPAIGN_MESSAGE = "Flujo anterior al paso «Campaña»: crea la campaña desde Campañas.";
+export const LEGACY_SEQUENCE_MESSAGE = "Flujo anterior al paso «Seguimiento»: no incluye la secuencia de mensajes.";
+export const LEGACY_EXTRAS_MESSAGE = "Este flujo se creó antes de las ofertas complementarias.";
 export type FlowStepKey = (typeof FLOW_STEP_KEYS)[number];
 /** `value` del paso «Aprobación» cuando quien lanzó el flujo aprobó la oferta por adelantado. */
 export const AUTO_APPROVAL = "auto";
@@ -30,6 +36,11 @@ export const flowStepSchema = z.object({
   value: z.string().max(60).optional(),
   /** Pasos «Embudo» y «Aprobación»: el `value` lo decidió una persona al lanzar el flujo. */
   requestedBy: z.literal("user").optional(),
+  /**
+   * Paso «Aprobación» de un flujo lanzado por la importación automática (modo dueño único): antes de
+   * aplicar la aprobación anticipada se vuelve a comprobar que la organización tiene un único miembro.
+   */
+  autoApproveRule: z.literal("sole-owner:v1").optional(),
   startedAt: z.string().max(40).optional(),
   finishedAt: z.string().max(40).optional(),
 });
@@ -46,8 +57,19 @@ export const flowStepsSchema = z
  * plantilla (`value`) y la marca `requestedBy: "user"`: el recomendador la confirma, no la cambia.
  * Con `autoApproveOffer`, el paso «Aprobación» nace con la aprobación por adelantado de quien lo lanza.
  */
-export function initialSteps(options?: { funnelTemplate?: string; funnelTemplateName?: string; autoApproveOffer?: boolean }): FlowStep[] {
+export function initialSteps(options?: { funnelTemplate?: string; funnelTemplateName?: string; autoApproveOffer?: boolean; autoApproveRule?: "sole-owner:v1" }): FlowStep[] {
   return FLOW_STEP_KEYS.map((key): FlowStep => {
+    if (key === "approval" && options?.autoApproveOffer && options.autoApproveRule) {
+      return {
+        key,
+        status: "PENDING",
+        simulated: false,
+        value: AUTO_APPROVAL,
+        requestedBy: "user",
+        autoApproveRule: options.autoApproveRule,
+        message: "Aprobación anticipada del modo dueño único (regla sole-owner:v1): se vuelve a comprobar antes de aplicarla.",
+      };
+    }
     if (key === "approval" && options?.autoApproveOffer) {
       return { key, status: "PENDING", simulated: false, value: AUTO_APPROVAL, requestedBy: "user", message: "Aprobada por adelantado al lanzar el flujo." };
     }
@@ -73,6 +95,8 @@ function stepsOfKeys<const K extends readonly [string, ...string[]]>(keys: K) {
 }
 const legacyStepsSchema = stepsOfKeys(LEGACY_STEP_KEYS);
 const preCampaignStepsSchema = stepsOfKeys(PRE_CAMPAIGN_STEP_KEYS);
+const preSequenceStepsSchema = stepsOfKeys(PRE_SEQUENCE_STEP_KEYS);
+const preExtrasStepsSchema = stepsOfKeys(PRE_EXTRAS_STEP_KEYS);
 
 /** Paso «Campaña» de un flujo antiguo: si ya terminó la revisión, se omite; si no, queda pendiente. */
 function campaignStepFor(review: FlowStep): FlowStep {
@@ -81,20 +105,46 @@ function campaignStepFor(review: FlowStep): FlowStep {
     : { key: "campaign", status: "PENDING", simulated: false };
 }
 
+/** Paso «Seguimiento» de un flujo antiguo: si ya terminó la campaña (o se omitió), se omite; si no, queda pendiente. */
+function sequenceStepFor(campaign: FlowStep): FlowStep {
+  return campaign.status === "SUCCEEDED" || campaign.status === "SKIPPED"
+    ? { key: "sequence", status: "SKIPPED", simulated: false, message: LEGACY_SEQUENCE_MESSAGE }
+    : { key: "sequence", status: "PENDING", simulated: false };
+}
+
+/** Paso «Ofertas complementarias» de un flujo antiguo: si ya terminó el seguimiento (o se omitió), se omite; si no, queda pendiente. */
+function extrasStepFor(sequence: FlowStep): FlowStep {
+  return sequence.status === "SUCCEEDED" || sequence.status === "SKIPPED"
+    ? { key: "extras", status: "SKIPPED", simulated: false, message: LEGACY_EXTRAS_MESSAGE }
+    : { key: "extras", status: "PENDING", simulated: false };
+}
+
+/** Completa una lista que termina en el paso «Seguimiento» con el de «Ofertas complementarias». */
+const withExtras = (steps: FlowStep[]): FlowStep[] => [...steps, extrasStepFor(steps.at(-1)!)];
+
 /**
  * Lee los pasos guardados. Los flujos anteriores (sin paso «Embudo») reciben ese paso como omitido y
- * siguen creando una sola página; los anteriores al paso «Campaña» lo reciben omitido si ya terminaron.
- * Si el JSON está dañado, devuelve los pasos iniciales en lugar de romper la pantalla.
+ * siguen creando una sola página; los anteriores al paso «Campaña», al paso «Seguimiento» o al paso «Ofertas
+ * complementarias» los reciben omitidos si ya terminaron (y pendientes si no). Si el JSON está dañado, devuelve los pasos iniciales en
+ * lugar de romper la pantalla.
  */
 export function readSteps(value: unknown): FlowStep[] {
   const parsed = flowStepsSchema.safeParse(value);
   if (parsed.success) return parsed.data;
+  const preExtras = preExtrasStepsSchema.safeParse(value);
+  if (preExtras.success) return withExtras(preExtras.data);
+  const preSequence = preSequenceStepsSchema.safeParse(value);
+  if (preSequence.success) return withExtras([...preSequence.data, sequenceStepFor(preSequence.data.at(-1)!)]);
   const preCampaign = preCampaignStepsSchema.safeParse(value);
-  if (preCampaign.success) return [...preCampaign.data, campaignStepFor(preCampaign.data.at(-1)!)];
+  if (preCampaign.success) {
+    const campaign = campaignStepFor(preCampaign.data.at(-1)!);
+    return withExtras([...preCampaign.data, campaign, sequenceStepFor(campaign)]);
+  }
   const legacy = legacyStepsSchema.safeParse(value);
   if (legacy.success) {
     const [offer, approval, ...rest] = legacy.data;
-    return [offer!, approval!, { key: "funnel", status: "SKIPPED", simulated: false, message: LEGACY_FUNNEL_MESSAGE }, ...rest, campaignStepFor(rest.at(-1)!)];
+    const campaign = campaignStepFor(rest.at(-1)!);
+    return withExtras([offer!, approval!, { key: "funnel", status: "SKIPPED", simulated: false, message: LEGACY_FUNNEL_MESSAGE }, ...rest, campaign, sequenceStepFor(campaign)]);
   }
   return initialSteps();
 }

@@ -10,6 +10,7 @@ import { resolveSupplierForProduct } from "@/server/modules/suppliers/service";
 import { isExternalAsset } from "@/lib/product-images";
 import { compareByMargin, productStockAlert, profitability, stockAlert, supplierCostStatus, unitEconomics, variantEconomics } from "./calculations";
 import {
+  boolFromForm,
   currency,
   id,
   lines,
@@ -41,6 +42,8 @@ export const productInputSchema = z
   leadTimeMinDays: optionalDays,
   leadTimeMaxDays: optionalDays,
   shipsFromCountry: optionalCountry,
+  // Casilla «Pago contra entrega»: solo se guarda en productos físicos (productData).
+  cashOnDelivery: boolFromForm.default(false),
   paymentFeePct: optionalPercent(),
   adCostPerSale: optionalMoney(),
   lowStockThreshold: optionalInt(0),
@@ -354,6 +357,8 @@ function productData(data: z.output<typeof productInputSchema>) {
     leadTimeMinDays: data.leadTimeMinDays,
     leadTimeMaxDays: data.leadTimeMaxDays,
     shipsFromCountry: data.shipsFromCountry,
+    // Una casilla oculta o un tipo cambiado nunca deja la marca en un producto que no es físico.
+    cashOnDelivery: data.type === "PHYSICAL" && data.cashOnDelivery,
     paymentFeePct: data.paymentFeePct,
     adCostPerSale: data.adCostPerSale,
     lowStockThreshold: data.type === "PHYSICAL" ? data.lowStockThreshold : null,
@@ -362,7 +367,7 @@ function productData(data: z.output<typeof productInputSchema>) {
 
 type AuditedProduct = Pick<
   Product,
-  "price" | "unitCost" | "shippingCost" | "otherUnitCosts" | "paymentFeePct" | "adCostPerSale" | "supplierId" | "status"
+  "price" | "unitCost" | "shippingCost" | "otherUnitCosts" | "paymentFeePct" | "adCostPerSale" | "supplierId" | "status" | "cashOnDelivery"
 >;
 
 /** Campos de `product.update` (C5). Los registros antiguos solo tienen price, unitCost y status. */
@@ -376,26 +381,41 @@ function auditedFields(p: AuditedProduct) {
     adCostPerSale: p.adCostPerSale?.toString() ?? null,
     supplierId: p.supplierId,
     status: p.status,
+    cashOnDelivery: p.cashOnDelivery,
   };
+}
+
+/**
+ * Crea el producto (categoría, proveedor y características) y audita `product.create` dentro de una
+ * transacción ya abierta. No comprueba permisos: lo hace el servicio que la llama (p. ej. importar un
+ * candidato de Descubrir). `supplierDefaults` solo se aplica si se crea el proveedor.
+ */
+export async function createProductInTx(
+  ctx: TenantContext,
+  tx: Tx,
+  data: z.output<typeof productInputSchema>,
+  supplierDefaults?: { country?: string },
+  extra?: { supplierCostCheckedAt?: Date | null },
+): Promise<Product> {
+  const product = await tx.product.create({
+    data: {
+      ...productData(data),
+      organizationId: ctx.organizationId,
+      createdById: ctx.userId,
+      categoryId: await resolveCategory(tx, ctx.organizationId, data.categoryName),
+      supplierId: await resolveSupplierForProduct(ctx, tx, data, supplierDefaults),
+      supplierCostCheckedAt: extra?.supplierCostCheckedAt ?? null,
+      features: { create: featureRows(data.features, data.benefits) },
+    },
+  });
+  await audit(ctx, { action: "product.create", entityType: "Product", entityId: product.id, metadata: { name: product.name, cashOnDelivery: product.cashOnDelivery } }, tx);
+  return product;
 }
 
 export async function createProduct(ctx: TenantContext, input: unknown) {
   assertCan(ctx, "data:write");
   const data = parseInput(productInputSchema, input);
-  return db.$transaction(async (tx) => {
-    const product = await tx.product.create({
-      data: {
-        ...productData(data),
-        organizationId: ctx.organizationId,
-        createdById: ctx.userId,
-        categoryId: await resolveCategory(tx, ctx.organizationId, data.categoryName),
-        supplierId: await resolveSupplierForProduct(ctx, tx, data),
-        features: { create: featureRows(data.features, data.benefits) },
-      },
-    });
-    await audit(ctx, { action: "product.create", entityType: "Product", entityId: product.id, metadata: { name: product.name } }, tx);
-    return product;
-  });
+  return db.$transaction((tx) => createProductInTx(ctx, tx, data));
 }
 
 export async function updateProduct(ctx: TenantContext, productId: string, input: unknown) {
@@ -655,6 +675,7 @@ export async function duplicateProduct(ctx: TenantContext, productId: string) {
         leadTimeMinDays: source.leadTimeMinDays,
         leadTimeMaxDays: source.leadTimeMaxDays,
         shipsFromCountry: source.shipsFromCountry,
+        cashOnDelivery: source.cashOnDelivery,
         supplierCostCheckedAt: null,
         features: { create: source.features.map((f) => ({ kind: f.kind, text: f.text, position: f.position })) },
         variants: {

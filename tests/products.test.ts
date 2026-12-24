@@ -327,8 +327,8 @@ describe("proveedor y abastecimiento del producto", () => {
     const log = await db.auditLog.findFirstOrThrow({ where: { entityId: product.id, action: "product.update" } });
     expect(log.riskLevel).toBe(2);
     expect(log.metadata).toEqual({
-      before: { price: "199000", unitCost: "15000", shippingCost: "8000", otherUnitCosts: "5000", paymentFeePct: "3", adCostPerSale: "1000", supplierId: null, status: "DRAFT" },
-      after: { price: "210000", unitCost: "16000", shippingCost: "9000", otherUnitCosts: "6000", paymentFeePct: "4.5", adCostPerSale: null, supplierId: supplier.id, status: "DRAFT" },
+      before: { price: "199000", unitCost: "15000", shippingCost: "8000", otherUnitCosts: "5000", paymentFeePct: "3", adCostPerSale: "1000", supplierId: null, status: "DRAFT", cashOnDelivery: false },
+      after: { price: "210000", unitCost: "16000", shippingCost: "9000", otherUnitCosts: "6000", paymentFeePct: "4.5", adCostPerSale: null, supplierId: supplier.id, status: "DRAFT", cashOnDelivery: false },
     });
   });
 });

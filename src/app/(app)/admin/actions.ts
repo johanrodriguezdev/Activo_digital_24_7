@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { formToObject, runAction, type ActionState } from "@/server/actions";
 import { deleteModelPricing, saveModelPricing } from "@/server/modules/admin/pricing";
-import { addMemberByEmail, changeMemberRole, removeMember, updateOrganizationSettings } from "@/server/modules/organizations/service";
+import { addMemberByEmail, changeMemberRole, removeMember, updateOrganizationSettings, updateSoleOwnerSettings } from "@/server/modules/organizations/service";
 import { requireTenant } from "@/server/tenancy";
 
 export async function updateSettingsAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -12,6 +12,15 @@ export async function updateSettingsAction(_prev: ActionState, formData: FormDat
     await updateOrganizationSettings(tenant, formToObject(formData));
     revalidatePath("/", "layout");
     return "Configuración guardada.";
+  });
+}
+
+export async function updateSoleOwnerSettingsAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const tenant = await requireTenant();
+  return runAction(formData, async () => {
+    await updateSoleOwnerSettings(tenant, formToObject(formData));
+    revalidatePath("/", "layout");
+    return "Modo dueño único guardado.";
   });
 }
 

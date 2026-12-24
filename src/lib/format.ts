@@ -7,7 +7,12 @@ export function toNumber(value: DecimalLike): number {
   return typeof value === "number" ? value : Number(value.toString());
 }
 
+/** Texto de un dato que falta (regla del proyecto: nunca se pinta como 0). */
+export const UNKNOWN_TEXT = "desconocido";
+
+/** Importe con su moneda. Un valor null o ausente es un dato desconocido: devuelve «desconocido», nunca «$ 0». */
 export function formatMoney(value: DecimalLike, currency = "COP"): string {
+  if (value === null || value === undefined) return UNKNOWN_TEXT;
   const amount = toNumber(value);
   const zeroDecimals = currency === "COP" || currency === "CLP" || currency === "JPY";
   return new Intl.NumberFormat("es-CO", {

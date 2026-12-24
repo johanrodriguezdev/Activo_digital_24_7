@@ -9,6 +9,7 @@ import { cancelPendingApprovals, requestApproval } from "@/server/modules/approv
 import { runAgent, type RunnerDeps } from "@/server/modules/agents/runner";
 import type { OfferFacts } from "@/server/modules/agents/definitions/shared";
 import { offerFacts } from "@/server/modules/offers/service";
+import { complementHardProblems, complementPriceFacts } from "@/server/modules/offers/complementary-rules";
 import { assertAgentMayPerform, assertCan, type TenantContext } from "@/server/permissions";
 import { boolFromForm, id, idList, lines, optionalId, optionalText, requiredText, type BulkResult } from "@/server/validation";
 import {
@@ -16,17 +17,24 @@ import {
   OFFER_SECTION_TYPES,
   EMPTY_CONTENT,
   estimateWarning,
+  hasPlaceholder,
+  HUMAN_ONLY_SECTION_TYPES,
+  isComplementPage,
   isEstimateWarning,
+  isHumanAuthored,
   isSafeImageUrl,
   isSafeLink,
   NEXT_STEP_LINK,
   productImageId,
   productImageRef,
+  publicContent,
   publishProblems,
   readContent,
   videoEmbedUrl,
   type SectionContent,
+  URGENCY_NOTE,
 } from "./content";
+import { IMAGE_BRIEF_MAX, IMAGE_PROMPT_MAX } from "./image-prompts";
 import { designInputSchema, readDesign, type PageDesign } from "./design";
 import { pageTemplate, templateSections, type PageTemplate } from "./templates";
 
@@ -92,6 +100,21 @@ const pageInclude = {
   offer: { include: { currentVersion: true } },
   sections: { orderBy: { position: "asc" } },
   organization: { select: { slug: true, name: true, privacyPolicyUrl: true, currency: true } },
+  // Páginas UPSELL y DOWNSELL: su oferta complementaria, el precio vigente de la principal y el upsell activo
+  // (para las reglas duras del downsell). El precio de la página sale de aquí, nunca de `offer`.
+  complementaryOffer: {
+    select: {
+      id: true, kind: true, status: true, name: true, includes: true, rationale: true, price: true, approvedPrice: true, currency: true, checkoutUrl: true, offerId: true,
+      offer: {
+        select: {
+          name: true,
+          status: true,
+          currentVersion: { select: { price: true, currency: true } },
+          complementaryOffers: { where: { kind: "UPSELL", status: { not: "ARCHIVED" } }, select: { name: true, includes: true, price: true, approvedPrice: true, currency: true }, take: 1 },
+        },
+      },
+    },
+  },
   funnel: {
     select: {
       id: true,
@@ -113,14 +136,37 @@ function withContent(page: PageRow): SalesPageDetail {
   return { ...page, design: readDesign(page.design), sections: page.sections.map((s) => ({ ...s, content: readContent(s.content) })) };
 }
 
-/** Paso siguiente del embudo (cualquier estado), o null si la página es la última o no está en un embudo. */
+/**
+ * Paso siguiente del embudo (cualquier estado), o null si la página es la última o no está en un embudo. El
+ * downsell solo se alcanza desde el «No, gracias» del upsell: desde cualquier otra página se salta.
+ */
 export function nextFunnelStep(page: Pick<SalesPageDetail, "id" | "funnel">) {
   const pages = page.funnel?.pages ?? [];
   const index = pages.findIndex((p) => p.id === page.id);
-  return index >= 0 ? (pages[index + 1] ?? null) : null;
+  if (index < 0) return null;
+  const fromUpsell = pages[index]!.kind === "UPSELL";
+  return pages.slice(index + 1).find((p, i) => p.kind !== "DOWNSELL" || (fromUpsell && i === 0)) ?? null;
 }
 
-const FUNNEL_STEP_LABEL: Record<SalesPageKind, string> = { OPTIN: "Registro", SALES: "Oferta", THANK_YOU: "Confirmación" };
+/**
+ * Paso siguiente que puede ver un visitante: siempre una página publicada, posterior a la actual (nunca la
+ * misma ni una anterior, así que no hay bucles). Desde el upsell, el downsell solo si está publicado; si no lo
+ * está (borrador o archivado), se salta. El resto de pasos no se saltan: si el siguiente no está publicado,
+ * no hay paso siguiente (null) y el botón «siguiente» no se muestra.
+ */
+export function publishedNextFunnelStep(page: Pick<SalesPageDetail, "id" | "funnel">) {
+  if (!page.funnel || page.funnel.archivedAt) return null;
+  const pages = page.funnel.pages;
+  const index = pages.findIndex((p) => p.id === page.id);
+  if (index < 0) return null;
+  const later = pages.slice(index + 1).filter((p) => p.id !== page.id);
+  const first = later[0];
+  if (pages[index]!.kind === "UPSELL" && first?.kind === "DOWNSELL" && first.status === "PUBLISHED") return first;
+  const next = later.find((p) => p.kind !== "DOWNSELL");
+  return next && next.status === "PUBLISHED" ? next : null;
+}
+
+const FUNNEL_STEP_LABEL: Record<SalesPageKind, string> = { OPTIN: "Registro", SALES: "Oferta", THANK_YOU: "Confirmación", UPSELL: "Oferta adicional", DOWNSELL: "Oferta adicional" };
 
 /**
  * Pasos del embudo para orientar al visitante («Registro → Oferta → Confirmación»), o null si la página no
@@ -128,7 +174,8 @@ const FUNNEL_STEP_LABEL: Record<SalesPageKind, string> = { OPTIN: "Registro", SA
  */
 export function funnelStepsOf(page: Pick<SalesPageDetail, "id" | "funnel">, options: { publishedOnly?: boolean } = {}) {
   if (!page.funnel || page.funnel.archivedAt) return null;
-  const pages = page.funnel.pages.filter((p) => p.id === page.id || !options.publishedOnly || p.status === "PUBLISHED");
+  // El downsell solo aparece en su propia cabecera: el resto del embudo no lo anuncia.
+  const pages = page.funnel.pages.filter((p) => p.id === page.id || ((!options.publishedOnly || p.status === "PUBLISHED") && p.kind !== "DOWNSELL"));
   if (pages.length < 2) return null;
   return pages.map((p) => ({ label: FUNNEL_STEP_LABEL[p.kind], current: p.id === page.id }));
 }
@@ -140,11 +187,49 @@ export function approvedOfferFacts(offer: PageRow["offer"]): (OfferFacts & { arc
   return { ...facts, price: offer.currentVersion.price.toFixed(2), archived: offer.status === "ARCHIVED" };
 }
 
+/** Precio de una página UPSELL o DOWNSELL: el aprobado de su oferta complementaria (null sin aprobar). */
+export function complementPageFacts(page: Pick<SalesPageDetail, "complementaryOffer">) {
+  return complementPriceFacts(page.complementaryOffer);
+}
+
+/** Datos de la oferta complementaria de la página para `publishProblems` (null si la página no tiene). */
+function publishComplement(page: SalesPageDetail) {
+  const c = page.complementaryOffer;
+  if (!c) return null;
+  const main = c.offer.currentVersion ? { amount: c.offer.currentVersion.price, currency: c.offer.currentVersion.currency } : null;
+  const up = c.offer.complementaryOffers[0];
+  const hardProblems = complementHardProblems({
+    kind: c.kind,
+    // Se publica el precio aprobado; sin él, ya hay un problema de aprobación.
+    self: { amount: c.approvedPrice ?? c.price, currency: c.currency, name: c.name, includes: c.includes, rationale: c.rationale },
+    main,
+    upsell: up ? { amount: up.approvedPrice ?? up.price, currency: up.currency, name: up.name, includes: up.includes } : null,
+  });
+  if (c.status === "ARCHIVED") hardProblems.push("La oferta complementaria está archivada.");
+  if (c.offer.status === "ARCHIVED") hardProblems.push("La oferta principal está archivada.");
+  return { approved: complementPriceFacts(c) !== null, checkoutUrl: c.checkoutUrl, hardProblems };
+}
+
+/** Oferta que muestra la vista (editor y vista completa): la complementaria aprobada o la versión aprobada. */
+export function pageViewOffer(page: SalesPageDetail): { price: string; currency: string; terms: string | null; guarantee: string | null; bonuses: string[] } | null {
+  if (isComplementPage(page.kind)) {
+    const facts = complementPageFacts(page);
+    return facts ? { price: facts.price, currency: facts.currency, terms: null, guarantee: null, bonuses: [] } : null;
+  }
+  const version = page.offer?.currentVersion;
+  return version
+    ? { price: version.price.toString(), currency: version.currency, terms: version.purchaseConditions, guarantee: version.guarantee, bonuses: (version.addOns ?? "").split("\n").map((l) => l.trim()).filter(Boolean) }
+    : null;
+}
+
 export function pagePublishProblems(page: SalesPageDetail, options: { assumeNextStep?: boolean } = {}): string[] {
+  const complement = isComplementPage(page.kind);
   return publishProblems({
     kind: page.kind,
+    complement: complement ? publishComplement(page) : null,
     sections: page.sections,
-    offer: approvedOfferFacts(page.offer),
+    // En upsell y downsell, el precio es el de la oferta complementaria aprobada, nunca el de la principal.
+    offer: complement ? complementPageFacts(page) : approvedOfferFacts(page.offer),
     hasNextStep: options.assumeNextStep || nextFunnelStep(page) !== null,
     privacyPolicyUrl: page.organization.privacyPolicyUrl,
     ogImageUrl: page.ogImageUrl,
@@ -210,6 +295,9 @@ export async function assertOfferOfProduct(ctx: TenantContext, offerId: string |
 export async function createSalesPage(ctx: TenantContext, raw: unknown) {
   assertCan(ctx, "data:write");
   const input = parseInput(pageCreateSchema, raw);
+  if (isComplementPage(pageTemplate(input.template).kind)) {
+    throw new ValidationError("Revisa los campos marcados.", { template: ["Las páginas de upsell y downsell se crean con «Crear embudo con IA», junto a su oferta complementaria."] });
+  }
   const product = await db.product.findFirst({ where: { id: input.productId, organizationId: ctx.organizationId }, select: { id: true } });
   if (!product) throw new NotFoundError("El producto");
   await assertOfferOfProduct(ctx, input.offerId, input.productId);
@@ -255,7 +343,9 @@ export async function insertSalesPage(
   layout?: PageLayout,
 ) {
   const template: PageTemplate = pageTemplate(input.template);
-  const base = templateSections(template, { inFunnel: false, isLastStep: true });
+  // El tipo de producto elige la variante del texto guía (p. ej. «Venta PAS» digital o física).
+  const product = await tx.product.findFirst({ where: { id: input.productId, organizationId: ctx.organizationId }, select: { type: true } });
+  const base = templateSections(template, { inFunnel: false, isLastStep: true, productType: product?.type ?? null });
   const design = layout ? parseInput(designInputSchema, layout.design) : null;
   const page = await tx.salesPage.create({
     data: {
@@ -294,6 +384,11 @@ export async function updateSalesPage(ctx: TenantContext, pageId: string, raw: u
   assertCan(ctx, "data:write");
   const input = parseInput(pageUpdateSchema, raw);
   const current = await getSalesPage(ctx, pageId);
+  // Upsell y downsell van ligadas a su oferta complementaria: no cambian de tipo ni usan la oferta principal.
+  if (isComplementPage(current.kind) !== isComplementPage(input.kind) || (isComplementPage(current.kind) && current.kind !== input.kind)) {
+    throw new ValidationError("Revisa los campos marcados.", { kind: ["Las páginas de upsell y downsell no cambian de tipo, y ninguna otra página puede pasar a serlo."] });
+  }
+  if (isComplementPage(current.kind)) input.offerId = null;
   await assertOfferOfProduct(ctx, input.offerId, current.productId);
   await assertSlugFree(ctx, input.slug, pageId);
   try {
@@ -347,6 +442,9 @@ export async function updateSection(ctx: TenantContext, pageId: string, sectionI
     const page = await ensureEditable(ctx, pageId, tx);
     const section = await tx.salesPageSection.findFirst({ where: { id: sectionId, pageId } });
     if (!section) throw new NotFoundError("La sección");
+    // Prueba social y urgencia: solo una persona escribe su texto (la exención «testimonio» de la
+    // publicación se basa en que nadie más pueda dejar texto sin `agentRunId`).
+    if (HUMAN_ONLY_SECTION_TYPES.includes(section.type) && ctx.actorType !== "USER") throw new ForbiddenError("Solo una persona puede escribir la prueba social o la urgencia.");
     const images = await tx.productAsset.findMany({ where: { productId: page.productId, kind: "IMAGE", externalUrl: null }, select: { id: true } });
     const problem = mediaProblem(section.type, input.mediaUrl, images.map((i) => i.id));
     if (problem) throw new ValidationError("Revisa los campos marcados.", { mediaUrl: [problem] });
@@ -357,7 +455,8 @@ export async function updateSection(ctx: TenantContext, pageId: string, sectionI
       body: input.body,
       items: input.items,
       ctaLabel: input.ctaLabel,
-      ctaUrl: input.ctaUrl,
+      // El rechazo («No, gracias») siempre lleva al siguiente paso del embudo: su enlace no se edita.
+      ctaUrl: section.type === "DECLINE" ? NEXT_STEP_LINK : input.ctaUrl,
       mediaUrl: IMAGE_SECTIONS.includes(section.type) || section.type === "VIDEO" ? input.mediaUrl : null,
       askPhone: section.type === "LEAD_FORM" ? input.askPhone : false,
       marketingOptIn: section.type === "LEAD_FORM" ? input.marketingOptIn : false,
@@ -366,6 +465,9 @@ export async function updateSection(ctx: TenantContext, pageId: string, sectionI
       agentRunId: humanEdit ? null : previous.agentRunId,
       // Una persona que guarda la sección ya ha revisado sus afirmaciones.
       reviewWarnings: humanEdit ? [] : previous.reviewWarnings,
+      // La imagen sugerida no se edita a mano: se conserva al guardar (solo lectura en el editor).
+      imageBrief: previous.imageBrief,
+      imagePrompt: previous.imagePrompt,
     };
     await tx.salesPageSection.update({ where: { id: sectionId }, data: { enabled: input.enabled, content } });
     await refreshSimulatedFlag(pageId, tx);
@@ -493,20 +595,67 @@ export async function duplicatePage(ctx: TenantContext, pageId: string) {
   });
 }
 
+type PageSection = SalesPageDetail["sections"][number];
+
+/**
+ * Prueba social o urgencia con texto real escrito por una persona (sin marcadores): la IA no la envía al
+ * modelo, no la pisa y no la revisa.
+ */
+function isHumanTrustSection(s: PageSection): boolean {
+  const texts = [s.content.title, s.content.body, ...s.content.items];
+  return HUMAN_ONLY_SECTION_TYPES.includes(s.type) && isHumanAuthored(s.content) && texts.some(Boolean) && !texts.some(hasPlaceholder);
+}
+
+/**
+ * Secciones que se envían al copywriter: activas, con texto y, si dependen de la oferta, solo con oferta
+ * aprobada. Nunca la urgencia (no hay urgencia registrable: la escribe una persona) ni una prueba social
+ * escrita por una persona (no se pisa un testimonio real).
+ */
+function copyTargets(page: SalesPageDetail, hasOffer: boolean): PageSection[] {
+  return page.sections.filter((s) => s.enabled && COPY_SECTION_TYPES.includes(s.type) && (hasOffer || !OFFER_SECTION_TYPES.includes(s.type))
+    && s.type !== "URGENCY" && !isHumanTrustSection(s));
+}
+
+/** Urgencias activas que no escribió una persona: se desactivan con la nota en lugar de redactarse. */
+function urgencyToDisable(page: SalesPageDetail): PageSection[] {
+  return page.sections.filter((s) => s.enabled && s.type === "URGENCY" && !isHumanTrustSection(s));
+}
+
+async function disableUrgency(sections: PageSection[], tx: Tx) {
+  for (const section of sections) {
+    const content: SectionContent = { ...section.content, body: URGENCY_NOTE, agentRunId: null, simulated: false };
+    await tx.salesPageSection.update({ where: { id: section.id }, data: { enabled: false, content } });
+  }
+}
+
 /**
  * Redacta las secciones activas con el copywriter usando solo la versión aprobada de la oferta.
- * Conserva botones y listas; marca el texto como simulado si el proveedor es el simulado.
+ * Conserva botones y listas; marca el texto como simulado si el proveedor es el simulado. Guarda la imagen
+ * sugerida de cada sección (vacía: null). La urgencia nunca se redacta: si está activa y no la escribió
+ * una persona, se desactiva con la nota «Activa esta sección solo si tienes una urgencia real…».
  */
 export async function generateWithCopywriter(ctx: TenantContext, pageId: string, options: { tone?: string | null; deps?: RunnerDeps } = {}) {
   assertCan(ctx, "data:write");
   const page = await getSalesPage(ctx, pageId);
   if (page.status === "PUBLISHED" || page.status === "ARCHIVED") throw new PolicyError("Solo se redactan páginas en borrador.");
+  if (isComplementPage(page.kind)) throw new PolicyError("Las páginas de upsell y downsell las redacta el estratega de ofertas complementarias en «Crear embudo con IA»: edita su texto a mano.");
   const offer = page.offer?.currentVersion ? page.offer : null;
   // En venta, el texto se basa en precio y condiciones decididos por una persona. Captación y gracias
   // pueden redactarse sin oferta, pero entonces no se tocan las secciones que dependen de ella.
   if (!offer && page.kind === "SALES") throw new PolicyError("Vincula una oferta con una versión aprobada antes de redactar con IA: el texto debe basarse en precio y condiciones decididos por una persona.");
-  const enabled = page.sections.filter((s) => s.enabled && COPY_SECTION_TYPES.includes(s.type) && (offer || !OFFER_SECTION_TYPES.includes(s.type)));
-  if (enabled.length === 0) throw new PolicyError("Activa al menos una sección con texto.");
+  const enabled = copyTargets(page, Boolean(offer));
+  const urgency = urgencyToDisable(page);
+  if (enabled.length === 0) {
+    if (urgency.length) {
+      await db.$transaction(async (tx) => {
+        await ensureEditable(ctx, pageId, tx);
+        await disableUrgency(urgency, tx);
+        await audit(ctx, { action: "sales_page.section.urgency_disabled", entityType: "SalesPage", entityId: pageId, riskLevel: 1, metadata: { sectionIds: urgency.map((s) => s.id) } }, tx);
+      });
+      throw new PolicyError("Activa al menos una sección con texto. La urgencia se desactivó: actívala solo si tienes una urgencia real.");
+    }
+    throw new PolicyError("Activa al menos una sección con texto.");
+  }
   const product = await db.product.findFirstOrThrow({
     where: { id: page.productId, organizationId: ctx.organizationId },
     include: { features: { orderBy: { position: "asc" } } },
@@ -556,8 +705,10 @@ export async function generateWithCopywriter(ctx: TenantContext, pageId: string,
     sections: [...new Set(enabled.map((s) => s.type))],
     tone: options.tone ?? null,
     funnel,
+    // Color de marca para la paleta de los prompts de imagen (el producto no registra colores).
+    accent: page.design.accent ?? null,
   }, { deps: options.deps });
-  if (result.status !== "SUCCEEDED" || !result.output) return result;
+  if (result.status !== "SUCCEEDED" || !result.output) return { ...result, urgencyDisabled: false };
 
   const { sections: written, estimates } = result.output;
   const generated = new Map(written.map((s) => [s.type, s]));
@@ -579,13 +730,17 @@ export async function generateWithCopywriter(ctx: TenantContext, pageId: string,
         // Texto nuevo: los avisos anteriores ya no corresponden (el revisor vuelve a ejecutarse aparte). Los
         // valores que el agente estimó quedan como avisos para que una persona los confirme.
         reviewWarnings: estimates.filter((e) => e.sectionType === section.type).map((e) => estimateWarning(e.value, e.reason)).slice(0, 10),
+        // Imagen sugerida de la nueva redacción (vacía: null, no se conserva la de un texto anterior).
+        imageBrief: text.imageBrief.trim().slice(0, IMAGE_BRIEF_MAX) || null,
+        imagePrompt: text.imagePrompt.trim().slice(0, IMAGE_PROMPT_MAX) || null,
       };
       await tx.salesPageSection.update({ where: { id: section.id }, data: { content } });
     }
+    await disableUrgency(urgency, tx);
     await refreshSimulatedFlag(pageId, tx);
-    await audit(ctx, { action: "sales_page.generate", entityType: "SalesPage", entityId: pageId, riskLevel: 1, metadata: { agentRunId: result.runId, simulated: result.simulated } }, tx);
+    await audit(ctx, { action: "sales_page.generate", entityType: "SalesPage", entityId: pageId, riskLevel: 1, metadata: { agentRunId: result.runId, simulated: result.simulated, urgencyDisabled: urgency.length > 0 } }, tx);
   });
-  return result;
+  return { ...result, urgencyDisabled: urgency.length > 0 };
 }
 
 /**
@@ -629,15 +784,18 @@ export async function attachProductImages(ctx: TenantContext, productId: string,
 
 /** ¿El copywriter ya redactó todas las secciones activas con texto? (Sirve para no repetir trabajo al reanudar.) */
 export function isPageCopywritten(page: SalesPageDetail): boolean {
-  const sections = page.sections.filter((s) => s.enabled && COPY_SECTION_TYPES.includes(s.type));
+  const sections = copyTargets(page, Boolean(page.offer?.currentVersion));
   return sections.length > 0 && sections.every((s) => Boolean(s.content.agentRunId));
 }
 
-/** Texto de las secciones activas con texto, para el revisor de afirmaciones. */
+/**
+ * Texto de las secciones activas con texto, para el revisor de afirmaciones. La prueba social y la urgencia
+ * escritas por una persona no se envían: no las generó la IA y son testimonios o condiciones reales.
+ */
 export async function readSalesPageForReview(ctx: TenantContext, pageId: string) {
   const page = await getSalesPage(ctx, pageId);
   const sections = page.sections
-    .filter((s) => s.enabled && COPY_SECTION_TYPES.includes(s.type))
+    .filter((s) => s.enabled && COPY_SECTION_TYPES.includes(s.type) && !isHumanTrustSection(s))
     .map((s) => ({ id: s.id, type: s.type, title: s.content.title, body: s.content.body, items: s.content.items, ctaLabel: s.content.ctaLabel }));
   return { page, sections };
 }
@@ -695,8 +853,13 @@ function publishSummary(page: SalesPageDetail) {
 /**
  * Solicita publicar. Si la organización exige aprobación (por defecto), crea la solicitud y deja la
  * página pendiente; si no, publica directamente (solo una persona). Un agente nunca publica.
+ * En modo dueño único con «Publicar páginas» activado, la regla del dueño aprueba en la misma `tx`
+ * y la página queda publicada (las reglas de publicación se vuelven a comprobar en el manejador).
  */
-export async function requestPublish(ctx: TenantContext, pageId: string) {
+export async function requestPublish(
+  ctx: TenantContext,
+  pageId: string,
+): Promise<{ published: true; approval: Approval | null } | { published: false; approval: Approval }> {
   assertCan(ctx, "data:write");
   assertAgentMayPerform(ctx, "content.publish");
   return db.$transaction(async (tx) => {
@@ -708,8 +871,10 @@ export async function requestPublish(ctx: TenantContext, pageId: string) {
       await publishNow(ctx, pageId, tx);
       return { published: true as const, approval: null };
     }
-    const approval = await requestApproval(ctx, { entityType: "SalesPage", entityId: pageId, action: "content.publish", summary: publishSummary(page) }, tx);
+    // Primero pendiente: el manejador de la regla del dueño espera la página en PENDING_APPROVAL.
     await tx.salesPage.update({ where: { id: pageId }, data: { status: "PENDING_APPROVAL" } });
+    const approval = await requestApproval(ctx, { entityType: "SalesPage", entityId: pageId, action: "content.publish", summary: publishSummary(page) }, tx, { handler: applySalesPageDecision });
+    if (approval.status === "APPROVED") return { published: true as const, approval };
     return { published: false as const, approval };
   });
 }
@@ -851,6 +1016,66 @@ export async function bulkSalesPages(ctx: TenantContext, raw: unknown): Promise<
   return { intent, ...result };
 }
 
+/** Texto de una página de upsell o downsell redactado por el estratega de ofertas complementarias. */
+export interface ComplementPageCopy {
+  headline: string;
+  whyNow: string;
+  includesItems: string[];
+  sections: { type: "HERO" | "VALUE_PROPOSITION" | "FEATURES"; imageBrief: string; imagePrompt: string }[];
+  runId: string;
+  simulated: boolean;
+}
+
+/**
+ * Escribe, dentro de la transacción recibida, el texto del agente en una página UPSELL o DOWNSELL recién creada:
+ * titular (HERO), por qué ahora (VALUE_PROPOSITION), qué incluye (FEATURES) y la imagen sugerida de cada una.
+ * El precio y los dos botones no se tocan (precio aprobado, enlace humano y «No, gracias» fijo).
+ */
+export async function writeComplementCopy(ctx: TenantContext, pageId: string, copy: ComplementPageCopy, tx: Tx) {
+  const page = await tx.salesPage.findFirst({ where: { id: pageId, organizationId: ctx.organizationId }, select: { id: true, kind: true, sections: true } });
+  if (!page) throw new NotFoundError("La página");
+  if (!isComplementPage(page.kind)) throw new PolicyError("Solo se escribe así en páginas de upsell o downsell.");
+  const images = new Map<SectionType, ComplementPageCopy["sections"][number]>(copy.sections.map((s) => [s.type, s]));
+  for (const section of page.sections) {
+    const previous = readContent(section.content);
+    const text: Partial<SectionContent> | null = section.type === "HERO" ? { title: copy.headline.slice(0, 200), body: null }
+      : section.type === "VALUE_PROPOSITION" ? { body: copy.whyNow.slice(0, 5000) }
+      : section.type === "FEATURES" ? { items: copy.includesItems.map((i) => i.trim().slice(0, 500)).filter(Boolean).slice(0, 20) }
+      : null;
+    if (!text) continue;
+    const image = images.get(section.type);
+    const content: SectionContent = {
+      ...previous,
+      ...text,
+      simulated: copy.simulated,
+      needsReview: false,
+      agentRunId: copy.runId,
+      reviewWarnings: [],
+      imageBrief: image?.imageBrief.trim().slice(0, IMAGE_BRIEF_MAX) || null,
+      imagePrompt: image?.imagePrompt.trim().slice(0, IMAGE_PROMPT_MAX) || null,
+    };
+    await tx.salesPageSection.update({ where: { id: section.id }, data: { content } });
+  }
+  await refreshSimulatedFlag(pageId, tx);
+}
+
+/**
+ * Pone el enlace de pago de la oferta complementaria en el «Sí, lo quiero» (sección de precio) de su página, si
+ * está en borrador o pendiente (en ese caso retira la solicitud, como cualquier edición). Una página publicada no
+ * se toca: hay que despublicarla y volver a solicitar su publicación. Devuelve si se aplicó.
+ */
+export async function setComplementCheckout(ctx: TenantContext, pageId: string, checkoutUrl: string | null, tx: Tx): Promise<boolean> {
+  const page = await tx.salesPage.findFirst({ where: { id: pageId, organizationId: ctx.organizationId }, select: { id: true, kind: true, status: true } });
+  if (!page || !isComplementPage(page.kind) || page.status === "PUBLISHED" || page.status === "ARCHIVED") return false;
+  await ensureEditable(ctx, pageId, tx);
+  const sections = await tx.salesPageSection.findMany({ where: { pageId, type: "PRICING" }, select: { id: true, content: true } });
+  for (const section of sections) {
+    const content = readContent(section.content);
+    if (content.ctaUrl !== checkoutUrl) await tx.salesPageSection.update({ where: { id: section.id }, data: { content: { ...content, ctaUrl: checkoutUrl } } });
+  }
+  return true;
+}
+
 /** Vuelve a borrador una página cuya solicitud se retiró. */
 export async function revertPendingPage(ctx: TenantContext, pageId: string, tx: Tx) {
   await tx.salesPage.updateMany({ where: { id: pageId, organizationId: ctx.organizationId, status: "PENDING_APPROVAL" }, data: { status: "DRAFT" } });
@@ -899,9 +1124,10 @@ export async function getPublishedPage(orgSlug: string, pageSlug: string): Promi
   });
   if (!row) return null;
   const page = withContent(row);
-  const offer = approvedOfferFacts(page.offer);
+  const complement = isComplementPage(page.kind);
+  const offer = complement ? complementPageFacts(page) : approvedOfferFacts(page.offer);
   if (pagePublishProblems(page, { assumeNextStep: true }).length > 0) return null;
-  const next = nextFunnelStep(page);
+  const next = publishedNextFunnelStep(page);
   return {
     id: page.id,
     organizationId: page.organizationId,
@@ -909,17 +1135,18 @@ export async function getPublishedPage(orgSlug: string, pageSlug: string): Promi
     privacyPolicyUrl: page.organization.privacyPolicyUrl,
     funnelId: page.funnel && !page.funnel.archivedAt ? page.funnel.id : null,
     productId: page.productId,
-    offerId: offer ? page.offerId : null,
-    currency: page.offer?.currentVersion?.currency ?? page.organization.currency,
+    offerId: offer && !complement ? page.offerId : null,
+    currency: complement ? (offer?.currency ?? page.organization.currency) : (page.offer?.currentVersion?.currency ?? page.organization.currency),
     title: page.title,
     kind: page.kind,
     productName: page.product.name,
     design: page.design,
     seo: { title: page.seoTitle, description: page.seoDescription, image: page.ogImageUrl },
-    offer: offer ? { ...offer, price: page.offer!.currentVersion!.price.toString() } : null,
-    nextStepPath: next && next.status === "PUBLISHED" && !page.funnel?.archivedAt ? publicPagePath(orgSlug, next.slug) : null,
+    offer: offer ? { ...offer, price: complement ? offer.price : page.offer!.currentVersion!.price.toString() } : null,
+    nextStepPath: next ? publicPagePath(orgSlug, next.slug) : null,
     funnelSteps: funnelStepsOf(page, { publishedOnly: true }),
-    sections: page.sections.filter((s) => s.enabled).map((s) => ({ id: s.id, type: s.type, content: s.content })),
+    // Sin la imagen sugerida (material de trabajo interno): nunca llega a la página pública.
+    sections: page.sections.filter((s) => s.enabled).map((s) => ({ id: s.id, type: s.type, content: publicContent(s.content) })),
   };
 }
 

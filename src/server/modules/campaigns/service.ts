@@ -6,6 +6,7 @@ import { audit } from "@/server/audit";
 import { db, type Tx } from "@/server/db";
 import { ForbiddenError, NotFoundError, parseInput, parseListInput, PolicyError, ValidationError } from "@/server/errors";
 import { runAgent, type RunnerDeps } from "@/server/modules/agents/runner";
+import { readAdKit, storedAdKitSchema, type AdKit, type AdKitRead } from "./ad-kit";
 import { dec } from "@/lib/money";
 import { summarizeByCurrency } from "@/server/modules/finance/calculations";
 import { offerFacts } from "@/server/modules/offers/service";
@@ -354,7 +355,9 @@ export async function getCampaign(ctx: TenantContext, campaignId: string) {
     },
   });
   if (!campaign) throw new NotFoundError("La campaña");
-  return campaign;
+  // El anuncio gancho se lee validado: un JSON con otro formato no rompe la pantalla.
+  const adKitView: AdKitRead = readAdKit(campaign.adKit);
+  return { ...campaign, adKitView };
 }
 
 /** Resultados atribuidos a la campaña (pedidos y gastos con la campaña asignada), por tipo de dato y moneda. */
@@ -504,16 +507,20 @@ export interface FunnelCampaignDraft {
 /**
  * Crea, dentro de la transacción del flujo, una campaña en BORRADOR con las variantes del asistente y
  * los UTM que propuso (validados). Sin presupuesto ni fechas: una persona los decide antes de activarla.
- * La aplicación no publica anuncios ni gasta dinero.
+ * Si el asistente generó el anuncio gancho, se guarda validado en `adKit` y queda en la auditoría de
+ * `campaign.create`. La aplicación no publica anuncios ni gasta dinero.
  */
 export async function insertFunnelCampaign(
   ctx: TenantContext,
   tx: Tx,
   draft: FunnelCampaignDraft,
-  agent: { runId: string; simulated: boolean; output: { variants: AgentVariant[]; utm: { source: string; medium: string; campaign: string } } },
+  agent: { runId: string; simulated: boolean; output: { variants: AgentVariant[]; utm: { source: string; medium: string; campaign: string }; adKit?: AdKit } },
 ) {
   assertCan(ctx, "data:write");
   const name = draft.name.slice(0, 200);
+  const adKit = agent.output.adKit
+    ? parseInput(storedAdKitSchema, { version: 1, agentRunId: agent.runId, simulated: agent.simulated, ...agent.output.adKit })
+    : null;
   const campaign = await tx.campaign.create({
     data: {
       organizationId: ctx.organizationId,
@@ -530,10 +537,23 @@ export async function insertFunnelCampaign(
       utmSource: safeUtm(agent.output.utm.source, draft.channel.toLowerCase()),
       utmMedium: safeUtm(agent.output.utm.medium, DEFAULT_MEDIUM[draft.channel]),
       utmCampaign: safeUtm(agent.output.utm.campaign, utmSlug(name) || "campana"),
+      ...(adKit ? { adKit } : {}),
       createdById: ctx.userId,
     },
   });
-  await audit(ctx, { action: "campaign.create", entityType: "Campaign", entityId: campaign.id, riskLevel: 1, metadata: { channel: draft.channel, budget: null, source: "sales-page-flow", agentRunId: agent.runId } }, tx);
+  await audit(ctx, {
+    action: "campaign.create",
+    entityType: "Campaign",
+    entityId: campaign.id,
+    riskLevel: 1,
+    metadata: {
+      channel: draft.channel,
+      budget: null,
+      source: "sales-page-flow",
+      agentRunId: agent.runId,
+      adKit: adKit ? { format: adKit.format, hooks: adKit.hooks.length, simulated: adKit.simulated } : null,
+    },
+  }, tx);
   const created = await insertVariants(ctx, tx, { campaignId: campaign.id, offerId: draft.offerId, existing: 0, runId: agent.runId, simulated: agent.simulated, variants: agent.output.variants });
   return { campaign, created };
 }

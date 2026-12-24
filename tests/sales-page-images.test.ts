@@ -34,7 +34,8 @@ afterAll(async () => {
 });
 
 async function setup(type = "DIGITAL") {
-  const owner = await createTestTenant();
+  // Aprobación manual: el modo dueño único se prueba en sole-owner-mode.test.ts
+  const owner = await createTestTenant("OWNER", { soleOwnerMode: false });
   const product = await createProduct(owner, { name: "Molinillo de café", type, currency: "COP", price: "200000", unitCost: "20000", benefits: "Café recién molido" });
   const offer = await createOffer(owner, { name: "Lanzamiento", productId: product.id, valueProposition: "Café recién molido", customerSegment: "Aficionados", price: "180000", currency: "COP" });
   const approval = await submitOfferForApproval(owner, offer.id);

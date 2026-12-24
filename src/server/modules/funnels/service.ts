@@ -6,10 +6,10 @@ import { db, type Tx } from "@/server/db";
 import { ForbiddenError, NotFoundError, parseInput, parseListInput, PolicyError, ValidationError } from "@/server/errors";
 import { assertCan, type TenantContext } from "@/server/permissions";
 import { boolFromForm, id, idList, optionalId, optionalText, optionalUrl, requiredText, type BulkResult } from "@/server/validation";
-import { applyLayout, assertOfferOfProduct, deletePagesTx, freeSlug, getSalesPage, isUniqueViolation, pageDeletionBlockers, pagePublishProblems, requestPublish, slugSchema, type PageLayout } from "../sales-pages/service";
+import { applyLayout, assertOfferOfProduct, deletePagesTx, freeSlug, getSalesPage, insertSalesPage, isUniqueViolation, pageDeletionBlockers, pagePublishProblems, requestPublish, slugSchema, type PageLayout } from "../sales-pages/service";
 import { isEstimateWarning, readContent, type SectionContent } from "../sales-pages/content";
-import { designInputSchema } from "../sales-pages/design";
-import { funnelTemplate, pageTemplate, templateSections } from "../sales-pages/templates";
+import { designInputSchema, readDesign } from "../sales-pages/design";
+import { funnelTemplate, pageTemplate, templateSections, templateSectionTypes } from "../sales-pages/templates";
 import { pageEventStats, rate } from "./analytics";
 
 /**
@@ -51,7 +51,7 @@ export async function createFunnel(ctx: TenantContext, raw: unknown) {
   const input = parseInput(funnelCreateSchema, raw);
   const template = funnelTemplate(input.template);
   if (!template) throw new ValidationError("Revisa los campos marcados.", { template: ["Elige una plantilla."] });
-  const product = await db.product.findFirst({ where: { id: input.productId, organizationId: ctx.organizationId }, select: { id: true } });
+  const product = await db.product.findFirst({ where: { id: input.productId, organizationId: ctx.organizationId }, select: { id: true, type: true } });
   if (!product) throw new NotFoundError("El producto");
   await assertOfferOfProduct(ctx, input.offerId, input.productId);
 
@@ -77,7 +77,7 @@ export async function createFunnel(ctx: TenantContext, raw: unknown) {
             funnelId: funnel.id,
             funnelStep: index,
             createdById: ctx.userId,
-            sections: { create: templateSections(pageTpl, { inFunnel: true, isLastStep: index === template.steps.length - 1, checkoutUrl: input.checkoutUrl }) },
+            sections: { create: templateSections(pageTpl, { inFunnel: true, isLastStep: index === template.steps.length - 1, checkoutUrl: input.checkoutUrl, productType: product.type }) },
           },
         });
       }
@@ -123,13 +123,14 @@ export async function insertFunnelFromTemplate(
   if (layouts.pages.length !== template.steps.length) throw new ValidationError("El diseño no corresponde a los pasos del embudo.");
   const design = parseInput(designInputSchema, layouts.design);
   const main = mainStepIndex(template.key);
+  const product = await tx.product.findFirst({ where: { id: input.productId, organizationId: ctx.organizationId }, select: { type: true } });
   const funnel = await tx.funnel.create({
     data: { organizationId: ctx.organizationId, productId: input.productId, name: input.name.slice(0, 200), description: input.description?.slice(0, 1000) ?? null, createdById: ctx.userId },
   });
   let mainPageId: string | null = null;
   for (const [index, step] of template.steps.entries()) {
     const pageTpl = pageTemplate(step.template);
-    const sections = templateSections(pageTpl, { inFunnel: true, isLastStep: index === template.steps.length - 1 });
+    const sections = templateSections(pageTpl, { inFunnel: true, isLastStep: index === template.steps.length - 1, productType: product?.type ?? null });
     const layout = layouts.pages[index];
     const page = await tx.salesPage.create({
       data: {
@@ -251,6 +252,9 @@ export async function cloneFunnel(ctx: TenantContext, funnelId: string, raw: unk
       ctaUrl,
       mediaUrl: otherProduct ? null : c.mediaUrl,
       needsReview: c.needsReview || (otherProduct && hasText),
+      // Las imágenes sugeridas describen el producto original: no sirven para otro.
+      imageBrief: otherProduct ? null : c.imageBrief,
+      imagePrompt: otherProduct ? null : c.imagePrompt,
     };
   };
 
@@ -265,7 +269,8 @@ export async function cloneFunnel(ctx: TenantContext, funnelId: string, raw: unk
           data: {
             organizationId: ctx.organizationId,
             productId: input.productId,
-            offerId: input.offerId,
+            // Upsell y downsell no usan la oferta principal (su precio es el de su oferta complementaria).
+            offerId: page.kind === "UPSELL" || page.kind === "DOWNSELL" ? null : input.offerId,
             title: `${input.name} · ${page.title.includes(" · ") ? page.title.split(" · ").slice(1).join(" · ") : page.title}`.slice(0, 200),
             slug: slugs[index]!,
             kind: page.kind,
@@ -400,9 +405,55 @@ export async function bulkFunnels(ctx: TenantContext, raw: unknown): Promise<Bul
   return { intent, ...result };
 }
 
-async function renumberSteps(funnelId: string, tx: Tx, ordered?: { id: string }[]) {
-  const pages = ordered ?? (await tx.salesPage.findMany({ where: { funnelId }, orderBy: [{ funnelStep: "asc" }, { createdAt: "asc" }], select: { id: true } }));
-  for (const [step, page] of pages.entries()) await tx.salesPage.update({ where: { id: page.id }, data: { funnelStep: step } });
+/** Numera los pasos del embudo de 0 a n−1 (en el orden recibido o en el guardado), solo en la organización. */
+async function renumberSteps(ctx: TenantContext, funnelId: string, tx: Tx, ordered?: { id: string }[]) {
+  const pages = ordered ?? (await tx.salesPage.findMany({ where: { funnelId, organizationId: ctx.organizationId }, orderBy: [{ funnelStep: "asc" }, { createdAt: "asc" }], select: { id: true } }));
+  for (const [step, page] of pages.entries()) await tx.salesPage.updateMany({ where: { id: page.id, organizationId: ctx.organizationId }, data: { funnelStep: step } });
+}
+
+/**
+ * Añade, dentro de la transacción recibida, las páginas de upsell y downsell (en borrador, sin oferta principal)
+ * justo después de la página de venta del embudo y renumera: … venta → upsell → downsell → resto. Comparten el
+ * diseño de la página de venta. Los textos los escribe quien llama (writeComplementCopy). Devuelve sus ids.
+ */
+export async function insertComplementSteps(
+  ctx: TenantContext,
+  tx: Tx,
+  input: { funnelId: string; productId: string; name: string; slugBase: string; complementCheckoutUrl?: { upsell: string | null; downsell: string | null } },
+): Promise<{ upsellPageId: string; downsellPageId: string }> {
+  await getFunnelRow(ctx, input.funnelId, tx);
+  const pages = await tx.salesPage.findMany({
+    where: { funnelId: input.funnelId, organizationId: ctx.organizationId },
+    orderBy: [{ funnelStep: "asc" }, { createdAt: "asc" }],
+    select: { id: true, kind: true, design: true },
+  });
+  const salesIndex = pages.findIndex((p) => p.kind === "SALES");
+  if (salesIndex < 0) throw new PolicyError("El embudo no tiene página de venta: no admite upsell ni downsell.");
+  if (pages.some((p) => p.kind === "UPSELL" || p.kind === "DOWNSELL")) throw new PolicyError("El embudo ya tiene páginas de upsell o downsell.");
+  if (pages.length + 2 > MAX_STEPS) throw new PolicyError(`Un embudo admite como máximo ${MAX_STEPS} pasos.`);
+  const design = readDesign(pages[salesIndex]!.design);
+  const created: string[] = [];
+  for (const [template, title, suffix] of [["upsell", "Upsell", "upsell"], ["downsell", "Downsell", "downsell"]] as const) {
+    const page = await insertSalesPage(ctx, {
+      title: `${input.name} · ${title}`.slice(0, 200),
+      slug: await freeSlug(ctx, `${input.slugBase}-${suffix}`, tx),
+      productId: input.productId,
+      offerId: null,
+      template,
+    }, tx, { order: templateSectionTypes(template), enabled: {}, design });
+    const checkoutUrl = input.complementCheckoutUrl?.[template] ?? null;
+    if (checkoutUrl) {
+      const pricing = await tx.salesPageSection.findFirst({ where: { pageId: page.id, type: "PRICING" }, select: { id: true, content: true } });
+      if (pricing) await tx.salesPageSection.update({ where: { id: pricing.id }, data: { content: { ...readContent(pricing.content), ctaUrl: checkoutUrl } } });
+    }
+    await tx.salesPage.updateMany({ where: { id: page.id, organizationId: ctx.organizationId }, data: { funnelId: input.funnelId } });
+    await audit(ctx, { action: "funnel.step.add", entityType: "Funnel", entityId: input.funnelId, riskLevel: 1, metadata: { pageId: page.id, kind: template === "upsell" ? "UPSELL" : "DOWNSELL" } }, tx);
+    created.push(page.id);
+  }
+  const [upsellPageId, downsellPageId] = created as [string, string];
+  const ordered = [...pages.slice(0, salesIndex + 1), { id: upsellPageId }, { id: downsellPageId }, ...pages.slice(salesIndex + 1)];
+  await renumberSteps(ctx, input.funnelId, tx, ordered);
+  return { upsellPageId, downsellPageId };
 }
 
 const addStepSchema = z.object({ pageId: id });
@@ -431,7 +482,7 @@ export async function removeFunnelStep(ctx: TenantContext, funnelId: string, pag
     const page = await tx.salesPage.findFirst({ where: { id: pageId, organizationId: ctx.organizationId, funnelId } });
     if (!page) throw new NotFoundError("El paso");
     await tx.salesPage.update({ where: { id: pageId }, data: { funnelId: null, funnelStep: null } });
-    await renumberSteps(funnelId, tx);
+    await renumberSteps(ctx, funnelId, tx);
     await audit(ctx, { action: "funnel.step.remove", entityType: "Funnel", entityId: funnelId, riskLevel: 1, metadata: { pageId } }, tx);
   });
 }
@@ -446,7 +497,7 @@ export async function moveFunnelStep(ctx: TenantContext, funnelId: string, pageI
     const target = direction === "up" ? index - 1 : index + 1;
     if (target < 0 || target >= pages.length) return;
     [pages[index], pages[target]] = [pages[target]!, pages[index]!];
-    await renumberSteps(funnelId, tx, pages);
+    await renumberSteps(ctx, funnelId, tx, pages);
     await audit(ctx, { action: "funnel.step.move", entityType: "Funnel", entityId: funnelId, riskLevel: 1, metadata: { pageId, direction } }, tx);
   });
 }

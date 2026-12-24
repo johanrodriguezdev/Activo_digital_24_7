@@ -16,7 +16,7 @@
 │    auth, tenancy, permissions, audit, ai/, integrations/             │
 │    modules/{products,suppliers,research,offers,sales-pages,crm,      │
 │             conversations,finance,campaigns,approvals,agents,jobs,   │
-│             dashboard,organizations,admin}                           │
+│             dashboard,organizations,admin,catalog}                   │
 │  src/server/db.ts  → Prisma Client                                   │
 └───────────────────────────────┬──────────────────────────────────────┘
                                 │
@@ -88,8 +88,8 @@ docs/                documentación
 
 ## 5. Agentes de IA
 
-- **Nueve agentes**:
-  - ocho de modelo: investigador de mercado, analista de oportunidades, estratega de ofertas, redactor, asistente de campañas, asistente de ventas, asistente de seguimiento y analista de resultados;
+- **Agentes**:
+  - de modelo: investigador de mercado, analista de oportunidades, estratega de ofertas, redactor, recomendador de embudo, diseñador de páginas, revisor de afirmaciones, asistente de campañas (v3, 2026-11-09: con `adKit: true` añade el anuncio gancho de 3 hooks), clasificador de compradores, asistente de ventas, asistente de seguimiento, redactor de secuencias de seguimiento (`followup-sequence`, 2026-11-09: 5 mensajes posventa en borrador), estratega de ofertas complementarias (`offer-complements`, 2026-11-09: order bump, upsell y downsell con precio propuesto y sus dos páginas cortas), analista de resultados y buscador de productos (`product-scout`, 2026-11-08: valora PAS, demostración y riesgos de candidatos de Dropi; el margen, el total y la clasificación los calcula `catalog/scoring.ts`);
   - el coordinador.
 
   El analista de resultados está definido y probado, pero aún no tiene un botón en Analítica.
@@ -127,6 +127,8 @@ Ver ADR-009. Resumen:
 - `ScheduledTask` define tareas recurrentes, que el worker encola.
 - Cada día encola `system.cleanup`.
 - `sales-page.flow` (flujo «Embudo con IA») tiene 900 s de tiempo máximo (`sales-page-flow/budget.ts`). Antes de cada paso calcula su peor caso con los límites de los agentes; si no cabe en lo que queda (menos 60 s de margen), el flujo vuelve a la cola y lo continúa otra tarea («relevo», auditado como `sales_page_flow.relay`).
+- Desde 2026-11-09 el flujo tiene 8 pasos: tras «Campaña» (que guarda el anuncio gancho en `Campaign.adKit` con la misma llamada al asistente) viene «Seguimiento» (`sequence`), que guarda una `FollowUpSequence` en borrador (módulo `followup-sequences`). Los flujos guardados con 5, 6 o 7 pasos se leen con los pasos nuevos omitidos si ya terminaron (`readSteps`). Nada de esto se publica ni se envía (ver `SECURITY_MODEL.md`, sección 7).
+- Desde 2026-11-09 (fase 4) el flujo tiene 9 pasos: tras «Seguimiento» viene «Ofertas complementarias» (`extras`). Una ejecución de `offer-complements` (peor caso 240,5 s) y, en una transacción, 3 filas `ComplementaryOffer` en borrador (módulo `offers/complementary.ts`, reglas puras en `offers/complementary-rules.ts`), las páginas `UPSELL` y `DOWNSELL` (plantillas `upsell` y `downsell`, `offerId: null`, enlazadas por `ComplementaryOffer.salesPageId`) insertadas tras la de venta con `funnels.insertComplementSteps`, y el paso marcado; después, una solicitud `offer.approve` por oferta en su propia transacción. El precio de esas páginas se pinta desde `approvedPrice` (`complementPriceFacts`). `nextFunnelStep` salta el downsell salvo desde el upsell. Los flujos de 8 pasos se leen con `extras` omitido si terminaron. Si hubiera que revertir la migración, la tabla y sus dos tipos se pueden borrar; los valores `UPSELL`, `DOWNSELL` y `DECLINE` de los enums existentes quedan sin uso (son inocuos).
 
 ## 7. Registros de decisiones técnicas (ADR)
 
@@ -180,6 +182,17 @@ Ver ADR-009. Resumen:
 - **Recuperación**: un trabajo bloqueado más allá de su tiempo límite más 60 s se devuelve a la cola o se marca fallido.
 - **Contexto**: las tareas de organización corren con los permisos de quien las creó, y solo si sigue siendo miembro.
 - **Errores**: solo se guarda el mensaje de los errores de negocio. De los demás se guarda solo el tipo.
+
+### ADR-010 — Catálogo de Dropi con contrato no verificado (2026-11-08)
+- **Módulo `catalog`**: los productos de Dropi entran como candidatos (`CatalogCandidate`), separados de `Product`, y solo pasan a ser productos con una importación explícita (persona) o la importación automática del modo dueño único (tarea, con doble comprobación de miembros).
+- **Contrato aislado**: las rutas, cabeceras y nombres de campo de Dropi viven solo en `catalog/dropi-client.ts`, marcado «CONTRATO NO VERIFICADO». Se confirma con `.local/dropi-sondeo.mts` (solo lectura) y, si cambia, solo se corrige ese archivo.
+- **Proveedor simulado** (`mock-provider.ts`): datos TEST deterministas para desarrollo y pruebas. Ninguna prueba llama a Dropi.
+
+### ADR-011 — Modo dueño único en el módulo de aprobaciones (2026-11-08)
+- **Política pura** en `organizations/sole-owner-policy.ts` (`evaluateAutoApproval`, tabla de interruptores) y **una sola comprobación de miembros** en `organizations/sole-owner.ts` (`getSoleOwnerStatus`, `getSoleOwnerMode`).
+- **Núcleo de decisión compartido** en `approvals/resolve.ts` (`resolvePendingApproval`): lo usan `decideApproval` (persona) y la regla del dueño. El efecto se inyecta: `requestApproval(ctx, input, tx, { handler })`; `offers` pasa `applyOfferVersionDecision`, `sales-pages` pasa `applySalesPageDecision` y `offers/complementary` pasa `applyComplementaryOfferDecision` (`ComplementaryOffer:offer.approve`). Así no hay ciclo de importación ni registro global de manejadores.
+- `submitOfferForApproval` y `requestPublish` dejan la entidad en `PENDING_APPROVAL` **antes** de pedir la aprobación, para que el manejador encuentre el estado esperado si la regla aprueba en la misma `tx`.
+- Los ajustes se guardan con `updateSoleOwnerSettings` y un formulario propio en `/admin`, separado de `updateOrganizationSettings` (una casilla ausente valdría `false`).
 
 ## 8. Notas de mantenimiento
 

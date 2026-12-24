@@ -3,79 +3,211 @@
 @theme {
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, "Cascadia Code", Consolas, monospace;
-  /* Marca: índigo eléctrico (estilo «fintech luminoso»). 600 sobre blanco da 6,2:1. */
-  --color-brand-50: #f3f1ff;
-  --color-brand-100: #e9e6ff;
-  --color-brand-200: #d4cfff;
-  --color-brand-300: #b9b9f9;
-  --color-brand-400: #8b7dfe;
-  --color-brand-500: #665efd;
-  --color-brand-600: #533afd;
-  --color-brand-700: #4434d4;
-  --color-brand-800: #2e2b8c;
-  --color-brand-900: #1c1e54;
-  --color-brand-950: #11123a;
+  /*
+   * Aquí van los valores claros (los usan también las páginas públicas). Las versiones oscuras se
+   * declaran en .app-theme con light-dark(): deben declararse en el mismo elemento que fija el tema,
+   * porque Tailwind compila light-dark() con un polyfill que resuelve la variable donde se declara.
+   *
+   * Marca: azul cobalto. Botones, enlaces y pasos hechos. 600 sobre blanco ≈ 6:1.
+   */
+  --color-brand-50: #eff5ff;
+  --color-brand-100: #dbe8fe;
+  --color-brand-200: #bfd4fd;
+  --color-brand-300: #93b6fa;
+  --color-brand-400: #5f91f3;
+  --color-brand-500: #3a72e6;
+  --color-brand-600: #2159d4;
+  --color-brand-700: #1c48ad;
+  --color-brand-800: #1b3d8a;
+  --color-brand-900: #1a336d;
+  --color-brand-950: #122246;
 
-  /* Acento rubí: solo en degradados y en el paso actual del progreso. Nunca como botón. */
-  --color-acento-100: #fde7ef;
-  --color-acento-200: #fbcfe0;
-  --color-acento-400: #f2557f;
-  --color-acento-500: #ea2261;
-  --color-acento-600: #c81a51;
+  /* Acento rubí: solo el paso siguiente de una ruta y la última barra del logotipo. Nunca como botón. */
+  --color-acento-50: #fdf2f3;
+  --color-acento-100: #fbe6e9;
+  --color-acento-200: #f5cbd2;
+  --color-acento-400: #e05a6d;
+  --color-acento-500: #d23c52;
+  --color-acento-600: #b12d42;
 
-  /* Tokens de superficie compartidos por Card, Stat, Table, Notice y EmptyState. */
-  --color-app: #f6f9fc; /* bg-app: blanco azulado muy claro */
-  --color-line: #e3e8ee; /* border-line: filete de superficie */
-  --radius-card: 0.75rem; /* rounded-card: 12 px, el mismo valor que rounded-xl */
-  /* Sombra azulada: eleva la tarjeta sin ensuciar el blanco. */
-  --shadow-card: 0 1px 3px rgb(0 55 112 / 0.08);
-  --shadow-card-hover: 0 2px 6px rgb(0 55 112 / 0.04), 0 8px 24px rgb(0 55 112 / 0.08);
+  /* Colores fijos: texto sobre botones de color y superficie grafito (logotipo, panel de acceso). */
+  --color-on-accent: #ffffff;
+  --color-ink: #18181b;
+
+  /* Superficies: gris frío neutro de fondo y blanco para el contenido (carbón neutro en oscuro). */
+  --color-app: #fafafa;
+  --color-line: #e4e4e7;
+  --radius-card: 0.75rem; /* rounded-card: 12 px */
+  /* La elevación la da el borde; la sombra solo asienta la tarjeta. Al pasar el ratón, sí se eleva. */
+  --shadow-card: 0 1px 2px rgb(24 24 27 / 0.05);
+  --shadow-card-hover: 0 1px 2px rgb(24 24 27 / 0.05), 0 6px 16px -4px rgb(24 24 27 / 0.1);
 }
 
 /*
- * Fuente de interfaz. next/font define `--font-inter` en el contenedor de la app, no en :root;
+ * Fuente de interfaz. next/font define `--font-figtree` en el contenedor de la app, no en :root;
  * con `inline`, la utilidad `font-ui` resuelve la variable en ese mismo elemento.
  * `--font-sans` no cambia: la página pública de venta depende de él.
  */
 @theme inline {
-  --font-ui: var(--font-inter), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-ui: var(--font-figtree), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
 }
 
 /*
- * Neutros de la app (y del acceso): la escala «slate» pasa a azul marino frío solo dentro de
- * `.app-theme`, así las páginas públicas de venta conservan sus grises. Contraste: 500 sobre
- * blanco ≈ 4,7:1 y 600 ≈ 6,6:1.
+ * Tema de la app (y del acceso). Dentro de `.app-theme`, los neutros «slate» pasan a un gris frío
+ * neutro (escala zinc); las páginas públicas de venta conservan sus grises. Contraste en claro: 500
+ * sobre blanco ≈ 4,8:1; en oscuro, 500 sobre la superficie ≈ 7,2:1.
+ *
+ * Modo: `data-theme="light" | "dark"` lo fija (cookie `aros-theme`); sin atributo sigue al sistema.
+ * En oscuro, «white» es la superficie de las tarjetas: así bg-white sirve en ambos temas. Para texto
+ * blanco sobre un color, usa `text-on-accent`.
  */
-.app-theme {
-  --color-slate-50: #f6f9fc;
-  --color-slate-100: #eef2f7;
-  --color-slate-200: #e3e8ee;
-  --color-slate-300: #c9d3df;
-  --color-slate-400: #97a3b6;
-  --color-slate-500: #64748d;
-  --color-slate-600: #4e5d76;
-  --color-slate-700: #3c4b63;
-  --color-slate-800: #273951;
-  --color-slate-900: #0d253d;
-  --color-slate-950: #061527;
+.app-theme,
+.app-theme .theme-light {
+  --color-white: light-dark(#ffffff, #121214);
+  --color-slate-50: light-dark(#fafafa, #18181b);
+  --color-slate-100: light-dark(#f4f4f5, #1f1f23);
+  --color-slate-200: light-dark(#e4e4e7, #27272a);
+  --color-slate-300: light-dark(#d4d4d8, #3a3a40);
+  --color-slate-400: light-dark(#a1a1aa, #63636b);
+  --color-slate-500: light-dark(#71717a, #a1a1aa);
+  --color-slate-600: light-dark(#52525b, #b9b9c0);
+  --color-slate-700: light-dark(#3f3f46, #d4d4d8);
+  --color-slate-800: light-dark(#27272a, #e4e4e7);
+  --color-slate-900: light-dark(#18181b, #f4f4f5);
+  --color-slate-950: light-dark(#09090b, #fafafa);
+  /* Marca, acento, superficies y sombras. */
+  --color-brand-50: light-dark(#eff5ff, #13203a);
+  --color-brand-100: light-dark(#dbe8fe, #172a4d);
+  --color-brand-200: light-dark(#bfd4fd, #1e3a6b);
+  --color-brand-300: light-dark(#93b6fa, #2e5296);
+  --color-brand-400: light-dark(#5f91f3, #5f91f3);
+  --color-brand-500: light-dark(#3a72e6, #6f9cf5);
+  --color-brand-600: light-dark(#2159d4, #3a6fe0);
+  --color-brand-700: light-dark(#1c48ad, #9dbdfa);
+  --color-brand-800: light-dark(#1b3d8a, #bcd2fc);
+  --color-brand-900: light-dark(#1a336d, #dbe8fe);
+  --color-brand-950: light-dark(#122246, #eff5ff);
+  --color-acento-50: light-dark(#fdf2f3, #2a1519);
+  --color-acento-100: light-dark(#fbe6e9, #361a20);
+  --color-acento-200: light-dark(#f5cbd2, #55252f);
+  --color-acento-400: light-dark(#e05a6d, #ec7486);
+  --color-acento-500: light-dark(#d23c52, #e45a6f);
+  --color-acento-600: light-dark(#b12d42, #f0899a);
+  --color-app: light-dark(#fafafa, #09090b);
+  --color-line: light-dark(#e4e4e7, #27272a);
+  --shadow-card: 0 1px 2px light-dark(rgb(24 24 27 / 0.05), rgb(0 0 0 / 0.4));
+  --shadow-card-hover: 0 1px 2px light-dark(rgb(24 24 27 / 0.05), rgb(0 0 0 / 0.4)), 0 6px 16px -4px light-dark(rgb(24 24 27 / 0.1), rgb(0 0 0 / 0.6));
+  /* Colores de estado: en oscuro se invierte la escala (fondos profundos, textos claros). */
+  --color-amber-50: light-dark(oklch(98.7% 0.022 95.277), oklch(27.9% 0.077 45.635));
+  --color-amber-100: light-dark(oklch(96.2% 0.059 95.617), oklch(41.4% 0.112 45.904));
+  --color-amber-200: light-dark(oklch(92.4% 0.12 95.746), oklch(47.3% 0.137 46.201));
+  --color-amber-300: light-dark(oklch(87.9% 0.169 91.605), oklch(55.5% 0.163 48.998));
+  --color-amber-400: light-dark(oklch(82.8% 0.189 84.429), oklch(66.6% 0.179 58.318));
+  --color-amber-500: light-dark(oklch(76.9% 0.188 70.08), oklch(82.8% 0.189 84.429));
+  --color-amber-600: light-dark(oklch(66.6% 0.179 58.318), oklch(82.8% 0.189 84.429));
+  --color-amber-700: light-dark(oklch(55.5% 0.163 48.998), oklch(87.9% 0.169 91.605));
+  --color-amber-800: light-dark(oklch(47.3% 0.137 46.201), oklch(92.4% 0.12 95.746));
+  --color-amber-900: light-dark(oklch(41.4% 0.112 45.904), oklch(96.2% 0.059 95.617));
+  --color-amber-950: light-dark(oklch(27.9% 0.077 45.635), oklch(98.7% 0.022 95.277));
+  --color-blue-50: light-dark(oklch(97% 0.014 254.604), oklch(28.2% 0.091 267.935));
+  --color-blue-100: light-dark(oklch(93.2% 0.032 255.585), oklch(37.9% 0.146 265.522));
+  --color-blue-200: light-dark(oklch(88.2% 0.059 254.128), oklch(42.4% 0.199 265.638));
+  --color-blue-300: light-dark(oklch(80.9% 0.105 251.813), oklch(48.8% 0.243 264.376));
+  --color-blue-400: light-dark(oklch(70.7% 0.165 254.624), oklch(54.6% 0.245 262.881));
+  --color-blue-500: light-dark(oklch(62.3% 0.214 259.815), oklch(70.7% 0.165 254.624));
+  --color-blue-600: light-dark(oklch(54.6% 0.245 262.881), oklch(70.7% 0.165 254.624));
+  --color-blue-700: light-dark(oklch(48.8% 0.243 264.376), oklch(80.9% 0.105 251.813));
+  --color-blue-800: light-dark(oklch(42.4% 0.199 265.638), oklch(88.2% 0.059 254.128));
+  --color-blue-900: light-dark(oklch(37.9% 0.146 265.522), oklch(93.2% 0.032 255.585));
+  --color-blue-950: light-dark(oklch(28.2% 0.091 267.935), oklch(97% 0.014 254.604));
+  --color-emerald-50: light-dark(oklch(97.9% 0.021 166.113), oklch(26.2% 0.051 172.552));
+  --color-emerald-100: light-dark(oklch(95% 0.052 163.051), oklch(37.8% 0.077 168.94));
+  --color-emerald-200: light-dark(oklch(90.5% 0.093 164.15), oklch(43.2% 0.095 166.913));
+  --color-emerald-300: light-dark(oklch(84.5% 0.143 164.978), oklch(50.8% 0.118 165.612));
+  --color-emerald-400: light-dark(oklch(76.5% 0.177 163.223), oklch(59.6% 0.145 163.225));
+  --color-emerald-500: light-dark(oklch(69.6% 0.17 162.48), oklch(76.5% 0.177 163.223));
+  --color-emerald-600: light-dark(oklch(59.6% 0.145 163.225), oklch(76.5% 0.177 163.223));
+  --color-emerald-700: light-dark(oklch(50.8% 0.118 165.612), oklch(84.5% 0.143 164.978));
+  --color-emerald-800: light-dark(oklch(43.2% 0.095 166.913), oklch(90.5% 0.093 164.15));
+  --color-emerald-900: light-dark(oklch(37.8% 0.077 168.94), oklch(95% 0.052 163.051));
+  --color-emerald-950: light-dark(oklch(26.2% 0.051 172.552), oklch(97.9% 0.021 166.113));
+  --color-green-50: light-dark(oklch(98.2% 0.018 155.826), oklch(26.6% 0.065 152.934));
+  --color-green-100: light-dark(oklch(96.2% 0.044 156.743), oklch(39.3% 0.095 152.535));
+  --color-green-200: light-dark(oklch(92.5% 0.084 155.995), oklch(44.8% 0.119 151.328));
+  --color-green-300: light-dark(oklch(87.1% 0.15 154.449), oklch(52.7% 0.154 150.069));
+  --color-green-400: light-dark(oklch(79.2% 0.209 151.711), oklch(62.7% 0.194 149.214));
+  --color-green-500: light-dark(oklch(72.3% 0.219 149.579), oklch(79.2% 0.209 151.711));
+  --color-green-600: light-dark(oklch(62.7% 0.194 149.214), oklch(79.2% 0.209 151.711));
+  --color-green-700: light-dark(oklch(52.7% 0.154 150.069), oklch(87.1% 0.15 154.449));
+  --color-green-800: light-dark(oklch(44.8% 0.119 151.328), oklch(92.5% 0.084 155.995));
+  --color-green-900: light-dark(oklch(39.3% 0.095 152.535), oklch(96.2% 0.044 156.743));
+  --color-green-950: light-dark(oklch(26.6% 0.065 152.934), oklch(98.2% 0.018 155.826));
+  --color-red-50: light-dark(oklch(97.1% 0.013 17.38), oklch(25.8% 0.092 26.042));
+  --color-red-100: light-dark(oklch(93.6% 0.032 17.717), oklch(39.6% 0.141 25.723));
+  --color-red-200: light-dark(oklch(88.5% 0.062 18.334), oklch(44.4% 0.177 26.899));
+  --color-red-300: light-dark(oklch(80.8% 0.114 19.571), oklch(50.5% 0.213 27.518));
+  --color-red-400: light-dark(oklch(70.4% 0.191 22.216), oklch(57.7% 0.245 27.325));
+  --color-red-500: light-dark(oklch(63.7% 0.237 25.331), oklch(70.4% 0.191 22.216));
+  --color-red-600: light-dark(oklch(57.7% 0.245 27.325), oklch(70.4% 0.191 22.216));
+  --color-red-700: light-dark(oklch(50.5% 0.213 27.518), oklch(80.8% 0.114 19.571));
+  --color-red-800: light-dark(oklch(44.4% 0.177 26.899), oklch(88.5% 0.062 18.334));
+  --color-red-900: light-dark(oklch(39.6% 0.141 25.723), oklch(93.6% 0.032 17.717));
+  --color-red-950: light-dark(oklch(25.8% 0.092 26.042), oklch(97.1% 0.013 17.38));
+  --color-rose-50: light-dark(oklch(96.9% 0.015 12.422), oklch(27.1% 0.105 12.094));
+  --color-rose-100: light-dark(oklch(94.1% 0.03 12.58), oklch(41% 0.159 10.272));
+  --color-rose-200: light-dark(oklch(89.2% 0.058 10.001), oklch(45.5% 0.188 13.697));
+  --color-rose-300: light-dark(oklch(81% 0.117 11.638), oklch(51.4% 0.222 16.935));
+  --color-rose-400: light-dark(oklch(71.2% 0.194 13.428), oklch(58.6% 0.253 17.585));
+  --color-rose-500: light-dark(oklch(64.5% 0.246 16.439), oklch(71.2% 0.194 13.428));
+  --color-rose-600: light-dark(oklch(58.6% 0.253 17.585), oklch(71.2% 0.194 13.428));
+  --color-rose-700: light-dark(oklch(51.4% 0.222 16.935), oklch(81% 0.117 11.638));
+  --color-rose-800: light-dark(oklch(45.5% 0.188 13.697), oklch(89.2% 0.058 10.001));
+  --color-rose-900: light-dark(oklch(41% 0.159 10.272), oklch(94.1% 0.03 12.58));
+  --color-rose-950: light-dark(oklch(27.1% 0.105 12.094), oklch(96.9% 0.015 12.422));
+  --color-sky-50: light-dark(oklch(97.7% 0.013 236.62), oklch(29.3% 0.066 243.157));
+  --color-sky-100: light-dark(oklch(95.1% 0.026 236.824), oklch(39.1% 0.09 240.876));
+  --color-sky-200: light-dark(oklch(90.1% 0.058 230.902), oklch(44.3% 0.11 240.79));
+  --color-sky-300: light-dark(oklch(82.8% 0.111 230.318), oklch(50% 0.134 242.749));
+  --color-sky-400: light-dark(oklch(74.6% 0.16 232.661), oklch(58.8% 0.158 241.966));
+  --color-sky-500: light-dark(oklch(68.5% 0.169 237.323), oklch(74.6% 0.16 232.661));
+  --color-sky-600: light-dark(oklch(58.8% 0.158 241.966), oklch(74.6% 0.16 232.661));
+  --color-sky-700: light-dark(oklch(50% 0.134 242.749), oklch(82.8% 0.111 230.318));
+  --color-sky-800: light-dark(oklch(44.3% 0.11 240.79), oklch(90.1% 0.058 230.902));
+  --color-sky-900: light-dark(oklch(39.1% 0.09 240.876), oklch(95.1% 0.026 236.824));
+  --color-sky-950: light-dark(oklch(29.3% 0.066 243.157), oklch(97.7% 0.013 236.62));
+  --color-violet-50: light-dark(oklch(96.9% 0.016 293.756), oklch(28.3% 0.141 291.089));
+  --color-violet-100: light-dark(oklch(94.3% 0.029 294.588), oklch(38% 0.189 293.745));
+  --color-violet-200: light-dark(oklch(89.4% 0.057 293.283), oklch(43.2% 0.232 292.759));
+  --color-violet-300: light-dark(oklch(81.1% 0.111 293.571), oklch(49.1% 0.27 292.581));
+  --color-violet-400: light-dark(oklch(70.2% 0.183 293.541), oklch(54.1% 0.281 293.009));
+  --color-violet-500: light-dark(oklch(60.6% 0.25 292.717), oklch(70.2% 0.183 293.541));
+  --color-violet-600: light-dark(oklch(54.1% 0.281 293.009), oklch(70.2% 0.183 293.541));
+  --color-violet-700: light-dark(oklch(49.1% 0.27 292.581), oklch(81.1% 0.111 293.571));
+  --color-violet-800: light-dark(oklch(43.2% 0.232 292.759), oklch(89.4% 0.057 293.283));
+  --color-violet-900: light-dark(oklch(38% 0.189 293.745), oklch(94.3% 0.029 294.588));
+  --color-violet-950: light-dark(oklch(28.3% 0.141 291.089), oklch(96.9% 0.016 293.756));
   color: var(--color-slate-900);
   scrollbar-color: var(--color-slate-300) transparent;
 }
 
-/*
- * Malla de color: la firma visual. Manchas de crema, naranja, lavanda, índigo y rubí fundidas
- * en horizontal; se usa en la cabecera del panel y en el acceso, nunca detrás de texto pequeño.
- */
-.bg-mesh {
-  background-color: #f5f3ff;
-  background-image:
-    radial-gradient(60% 120% at 0% 0%, #fde8c8 0%, transparent 60%),
-    radial-gradient(50% 110% at 32% 100%, #ffb38a 0%, transparent 55%),
-    radial-gradient(45% 120% at 62% 0%, #b9b9f9 0%, transparent 60%),
-    radial-gradient(45% 130% at 82% 100%, #665efd 0%, transparent 60%),
-    radial-gradient(40% 110% at 100% 10%, #f96bee 0%, transparent 60%),
-    radial-gradient(35% 90% at 100% 100%, #ea2261 0%, transparent 65%);
+.app-theme {
+  color-scheme: light dark;
+  background-color: var(--color-app);
 }
+
+.app-theme[data-theme="light"] {
+  color-scheme: light;
+}
+
+.app-theme[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+/* Zona que siempre se ve en claro dentro de la app (p. ej. la vista previa de una página de venta). */
+.app-theme .theme-light {
+  color-scheme: light;
+}
+
 
 /* Importes y recuentos alineados en columnas (cifras tabulares). */
 .app-theme table {
@@ -88,7 +220,7 @@ html {
 
 body {
   background: var(--color-app);
-  color: #0d253d;
+  color: var(--color-ink);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -134,16 +266,21 @@ input[type="radio"] {
     @apply py-2 leading-5;
   }
 
+  /* Chrome considera :read-only a todo <select>; sin esto, los selectores salían con fondo gris. */
+  select.field-control:not(:disabled) {
+    @apply bg-white read-only:focus:ring-4;
+  }
+
   select.field-control {
     @apply cursor-pointer appearance-none bg-no-repeat pr-9;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%2394a3b8'%3E%3Cpath fill-rule='evenodd' d='M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.06l3.71-3.83a.75.75 0 1 1 1.08 1.04l-4.25 4.39a.75.75 0 0 1-1.08 0L5.21 8.27a.75.75 0 0 1 .02-1.06Z' clip-rule='evenodd'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%23a39e93'%3E%3Cpath fill-rule='evenodd' d='M5.23 7.21a.75.75 0 0 1 1.06.02L10 11.06l3.71-3.83a.75.75 0 1 1 1.08 1.04l-4.25 4.39a.75.75 0 0 1-1.08 0L5.21 8.27a.75.75 0 0 1 .02-1.06Z' clip-rule='evenodd'/%3E%3C/svg%3E");
     background-position: right 0.6rem center;
     background-size: 1.1rem;
   }
 
   input[type="search"].field-control {
     @apply bg-no-repeat pl-9;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%2394a3b8'%3E%3Cpath fill-rule='evenodd' d='M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM2 9a7 7 0 1 1 12.45 4.39l3.33 3.33a.75.75 0 1 1-1.06 1.06l-3.33-3.33A7 7 0 0 1 2 9Z' clip-rule='evenodd'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%23a39e93'%3E%3Cpath fill-rule='evenodd' d='M9 3.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11ZM2 9a7 7 0 1 1 12.45 4.39l3.33 3.33a.75.75 0 1 1-1.06 1.06l-3.33-3.33A7 7 0 0 1 2 9Z' clip-rule='evenodd'/%3E%3C/svg%3E");
     background-position: left 0.7rem center;
     background-size: 1rem;
   }
@@ -189,7 +326,7 @@ input[type="radio"] {
   /* Buscador con lupa: el icono va como imagen de fondo para no tocar cada formulario. */
   .filter-bar > input[type="search"] {
     @apply bg-no-repeat pl-9 sm:min-w-56 sm:flex-1;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.3-4.3'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a39e93' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.3-4.3'/%3E%3C/svg%3E");
     background-position: 0.75rem center;
     background-size: 1rem;
   }
@@ -213,7 +350,7 @@ input[type="radio"] {
 
   .filter-panel > input[type="search"] {
     @apply col-span-2 bg-no-repeat pl-9 sm:col-span-1;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.3-4.3'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a39e93' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.3-4.3'/%3E%3C/svg%3E");
     background-position: 0.75rem center;
     background-size: 1rem;
   }
@@ -254,15 +391,19 @@ input[type="radio"] {
   }
 
   .btn-primary {
-    @apply bg-brand-600 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.16),0_1px_3px_rgb(46_43_140/0.3)] hover:bg-brand-700 active:bg-brand-800;
+    @apply bg-brand-600 text-on-accent shadow-xs hover:bg-(--primary-hover) active:bg-(--primary-active);
+    --primary-hover: light-dark(#1c48ad, #4b7ee8);
+    --primary-active: light-dark(#1b3d8a, #2f62cf);
   }
 
   .btn-secondary {
-    @apply border-slate-300 bg-white text-slate-800 shadow-xs hover:border-brand-300 hover:text-brand-700 hover:bg-brand-50/50 active:bg-brand-50;
+    @apply border-slate-300 bg-white text-slate-800 shadow-xs hover:border-slate-400 hover:bg-slate-50 hover:text-slate-900 active:bg-slate-100;
   }
 
   .btn-danger {
-    @apply bg-red-600 text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.12),0_1px_2px_rgb(127_29_29/0.15)] hover:bg-red-700 active:bg-red-800;
+    @apply bg-(--danger) text-on-accent shadow-xs hover:bg-(--danger-hover);
+    --danger: light-dark(#dc2626, #c62828);
+    --danger-hover: light-dark(#b91c1c, #b02020);
   }
 
   .btn-ghost {
@@ -271,16 +412,16 @@ input[type="radio"] {
 
   /* Formularios secundarios plegables («Añadir fuente», «Registrar resultado»…). */
   .disclosure {
-    @apply rounded-xl border border-dashed border-brand-200 bg-brand-50/30 transition-colors hover:border-brand-300 open:border-solid open:border-slate-200 open:bg-slate-50/70;
+    @apply rounded-xl border border-dashed border-slate-300 bg-white/60 transition-colors hover:border-brand-300 hover:bg-white open:border-solid open:border-slate-200 open:bg-white;
   }
 
   .disclosure > summary {
-    @apply flex cursor-pointer list-none items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium text-brand-700 select-none hover:bg-brand-50/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 [&::-webkit-details-marker]:hidden;
+    @apply flex cursor-pointer list-none items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium text-brand-700 select-none hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 [&::-webkit-details-marker]:hidden;
   }
 
   .disclosure > summary::before {
     content: "+";
-    @apply flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-brand-100 text-sm leading-none font-semibold text-brand-700 transition-transform;
+    @apply flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-brand-50 text-sm leading-none font-semibold text-brand-700 ring-1 ring-brand-100 transition-transform;
   }
 
   .disclosure[open] > summary::before {
@@ -306,12 +447,12 @@ input[type="radio"] {
   /* Contiene los .sr-only (position: absolute) de las celdas: sin esto escapan del recorte y desbordan el documento en móvil. */
   position: relative;
   overflow-x: auto;
-  background-color: #fff;
+  background-color: var(--color-white);
   background-image:
-    linear-gradient(to right, #fff 30%, rgb(255 255 255 / 0)),
-    linear-gradient(to left, #fff 30%, rgb(255 255 255 / 0)),
-    radial-gradient(farthest-side at 0 50%, rgb(15 23 42 / 0.12), transparent),
-    radial-gradient(farthest-side at 100% 50%, rgb(15 23 42 / 0.12), transparent);
+    linear-gradient(to right, var(--color-white) 30%, transparent),
+    linear-gradient(to left, var(--color-white) 30%, transparent),
+    radial-gradient(farthest-side at 0 50%, light-dark(rgb(15 23 42 / 0.12), rgb(0 0 0 / 0.5)), transparent),
+    radial-gradient(farthest-side at 100% 50%, light-dark(rgb(15 23 42 / 0.12), rgb(0 0 0 / 0.5)), transparent);
   background-position:
     left center,
     right center,
@@ -355,5 +496,28 @@ form[aria-busy="true"] .field-control {
   ::backdrop {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* Icono del botón de tema: luna en claro, sol en oscuro (también cuando se sigue al sistema). */
+.theme-icon-sun {
+  display: none;
+}
+
+.app-theme[data-theme="dark"] .theme-icon-sun {
+  display: block;
+}
+
+.app-theme[data-theme="dark"] .theme-icon-moon {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  .app-theme:not([data-theme]) .theme-icon-sun {
+    display: block;
+  }
+
+  .app-theme:not([data-theme]) .theme-icon-moon {
+    display: none;
   }
 }

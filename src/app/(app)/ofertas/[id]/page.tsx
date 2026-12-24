@@ -6,6 +6,8 @@ import { formatDate, formatDateTime, formatMoney, formatPercent } from "@/lib/fo
 import { label, optionsOf } from "@/lib/labels";
 import { unitEconomics } from "@/server/modules/products/calculations";
 import { getOffer, versionApprovalState, type OfferDetail } from "@/server/modules/offers/service";
+import { listComplementaryOffers } from "@/server/modules/offers/complementary";
+import { getSoleOwnerSettings } from "@/server/modules/organizations/service";
 import { orNotFound } from "@/server/pages";
 import { can } from "@/server/permissions";
 import { requireTenant } from "@/server/tenancy";
@@ -20,6 +22,7 @@ import {
 } from "../actions";
 import { OfferStatusBadge } from "../status-badge";
 import { OfferVersionFields } from "../version-fields";
+import { ComplementaryOffersCard } from "./complementary-offers";
 
 export const metadata: Metadata = { title: "Oferta" };
 
@@ -56,7 +59,11 @@ export default async function OfferPage({ params }: { params: Promise<{ id: stri
   const canRunAi = canWrite && can(tenant, "ai:run");
   const latest = offer.versions[0];
   const pendingChanges = latest && latest.id !== offer.currentVersionId;
-  const { pendingApproval, lastRejection } = await versionApprovalState(tenant, latest?.id);
+  const [{ pendingApproval, lastRejection }, complements, soleOwner] = await Promise.all([
+    versionApprovalState(tenant, latest?.id),
+    listComplementaryOffers(tenant, offer.id),
+    getSoleOwnerSettings(tenant),
+  ]);
   const archived = offer.status === "ARCHIVED";
   const shown = offer.currentVersion ?? latest;
   const shownEconomics = shown && shown.currency === offer.product.currency ? unitEconomics({ ...offer.product, price: shown.price }) : null;
@@ -91,6 +98,16 @@ export default async function OfferPage({ params }: { params: Promise<{ id: stri
           <Card title={offer.currentVersion ? `Versión vigente (v${offer.currentVersion.versionNumber})` : "Versión vigente"}>
             {offer.currentVersion ? <VersionDetail version={offer.currentVersion} product={offer.product} /> : <p className="text-sm text-slate-600">Ninguna versión aprobada todavía. Las páginas y campañas solo pueden usar ofertas aprobadas.</p>}
           </Card>
+
+          <ComplementaryOffersCard
+            offerId={offer.id}
+            productId={offer.product.id}
+            state={complements}
+            canWrite={canWrite}
+            canDecide={can(tenant, "approvals:decide")}
+            autoApprove={soleOwner.effective && soleOwner.switches.autoApproveOffers}
+            offerArchived={archived}
+          />
 
           {pendingChanges ? (
             <Card title={<>Cambios pendientes (v{latest.versionNumber}) {latest.createdByType === "AGENT" || latest.agentRunId ? <Badge tone="purple">Propuesta IA</Badge> : null} <SimulatedBadge simulated={latest.simulated} /></>}>

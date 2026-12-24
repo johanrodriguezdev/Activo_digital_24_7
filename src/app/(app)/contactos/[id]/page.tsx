@@ -36,7 +36,7 @@ export default async function ContactDetailPage({ params }: { params: Promise<{ 
       <PageHeader back={{ href: "/contactos", label: "Contactos" }}
         title={contactName(contact)}
         media={
-          <span aria-hidden className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-linear-135 from-brand-100 to-acento-100 text-sm font-semibold text-brand-700 ring-1 ring-brand-200 sm:h-14 sm:w-14 sm:text-base">
+          <span aria-hidden className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-slate-200/80 text-sm font-semibold text-slate-700 sm:h-14 sm:w-14 sm:text-base">
             {initials(contactName(contact))}
           </span>
         }

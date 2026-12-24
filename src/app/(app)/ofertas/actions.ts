@@ -15,6 +15,7 @@ import {
   renameOffer,
   submitOfferForApproval,
 } from "@/server/modules/offers/service";
+import { archiveComplementaryOffer, submitComplementaryOffer, updateComplementaryOffer } from "@/server/modules/offers/complementary";
 
 export async function createOfferAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const tenant = await requireTenant();
@@ -47,10 +48,12 @@ export async function createOfferVersionAction(offerId: string, _prev: ActionSta
 export async function submitOfferAction(offerId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
   const tenant = await requireTenant();
   return runAction(formData, async () => {
-    await submitOfferForApproval(tenant, offerId);
+    const approval = await submitOfferForApproval(tenant, offerId);
     revalidatePath(`/ofertas/${offerId}`);
     revalidatePath("/aprobaciones");
-    return "Solicitud de aprobación enviada.";
+    return approval.autoApproved
+      ? "Versión aprobada automáticamente en modo dueño único. Queda registrada en Aprobaciones."
+      : "Solicitud de aprobación enviada.";
   });
 }
 
@@ -80,6 +83,46 @@ export async function addOfferExperimentAction(offerId: string, _prev: ActionSta
     await addOfferExperiment(tenant, offerId, formToObject(formData));
     revalidatePath(`/ofertas/${offerId}`);
     return "Experimento registrado.";
+  });
+}
+
+// --- Ofertas complementarias (order bump, upsell y downsell) ---
+
+export async function updateComplementAction(complementId: string, offerId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  const tenant = await requireTenant();
+  return runAction(formData, async () => {
+    const values = formToObject(formData);
+    const result = await updateComplementaryOffer(tenant, complementId, values);
+    revalidatePath(`/ofertas/${offerId}`);
+    revalidatePath("/aprobaciones");
+    if (values.intent === "link") {
+      return result.pageUpdated === false
+        ? "Enlace guardado. La página está publicada: despublícala y vuelve a solicitar su publicación para usar el enlace nuevo."
+        : "Enlace guardado.";
+    }
+    return result.reopened ? "Cambios guardados. Vuelve a estar en borrador: pide de nuevo su aprobación." : "Cambios guardados.";
+  });
+}
+
+export async function submitComplementAction(complementId: string, offerId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  const tenant = await requireTenant();
+  return runAction(formData, async () => {
+    const approval = await submitComplementaryOffer(tenant, complementId);
+    revalidatePath(`/ofertas/${offerId}`);
+    revalidatePath("/aprobaciones");
+    return approval.autoApproved
+      ? "Aprobada automáticamente en modo dueño único. Queda registrada en Aprobaciones."
+      : "Solicitud de aprobación enviada.";
+  });
+}
+
+export async function archiveComplementAction(complementId: string, offerId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  const tenant = await requireTenant();
+  return runAction(formData, async () => {
+    await archiveComplementaryOffer(tenant, complementId);
+    revalidatePath(`/ofertas/${offerId}`);
+    revalidatePath("/aprobaciones");
+    return "Oferta complementaria archivada.";
   });
 }
 

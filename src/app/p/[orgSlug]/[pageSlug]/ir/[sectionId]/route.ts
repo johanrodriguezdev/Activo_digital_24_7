@@ -17,6 +17,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   let destination: string;
   if (!target) destination = pagePath;
+  // `nextStepPath` siempre es una página posterior publicada. Sin ella, la página no muestra el botón: solo un
+  // enlace antiguo llega aquí, y se queda en la página (sin redirigir fuera ni a un destino de la URL).
   else if (target === NEXT_STEP_LINK) destination = page.nextStepPath ? `${page.nextStepPath}${visitor.carry}` : pagePath;
   else if (target.startsWith("#")) destination = `${pagePath}${target}`;
   else destination = target;

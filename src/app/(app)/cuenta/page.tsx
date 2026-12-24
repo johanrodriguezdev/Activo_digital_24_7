@@ -3,11 +3,13 @@ import Link from "next/link";
 import { ArrowRight, Building2, Check, Command, KeyRound, PanelLeftClose, UserRound } from "lucide-react";
 import { ActionForm, FormActions, FormSection, SubmitButton, TextField } from "@/components/form";
 import { Badge, Card, PageHeader } from "@/components/ui";
-import { formatDate, formatUsd } from "@/lib/format";
+import { formatDate, formatMoney, formatUsd } from "@/lib/format";
 import { initials } from "@/lib/initials";
 import { label } from "@/lib/labels";
 import { getAccount } from "@/server/modules/account/service";
 import { workspaceOverview } from "@/server/modules/dashboard/service";
+import { getSoleOwnerSettings } from "@/server/modules/organizations/service";
+import { soleOwnerState } from "../admin/sole-owner-state";
 import { can } from "@/server/permissions";
 import { requireTenant } from "@/server/tenancy";
 import { changePasswordAction, switchOrganizationAction, updateProfileAction } from "./actions";
@@ -16,7 +18,7 @@ export const metadata: Metadata = { title: "Mi cuenta" };
 
 export default async function AccountPage() {
   const tenant = await requireTenant();
-  const [{ user, memberships }, overview] = await Promise.all([getAccount(tenant), workspaceOverview(tenant)]);
+  const [{ user, memberships }, overview, soleOwner] = await Promise.all([getAccount(tenant), workspaceOverview(tenant), getSoleOwnerSettings(tenant)]);
   const manage = can(tenant, "settings:manage");
   const s = overview.settings;
 
@@ -26,7 +28,7 @@ export default async function AccountPage() {
 
       <section className="relative mb-6 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
         {/* Banda con las barras ascendentes del logotipo, en grande y en sordina. */}
-        <div className="relative h-24 overflow-hidden border-b border-brand-100 bg-linear-120 from-brand-50 via-white to-acento-50/70" aria-hidden>
+        <div className="relative h-24 overflow-hidden border-b border-line bg-slate-100" aria-hidden>
           <div className="absolute right-6 bottom-0 flex items-end gap-2 sm:right-10">
             {[28, 40, 52, 64, 76].map((h, i) => (
               <span key={h} className={`w-5 rounded-t-md sm:w-7 ${i === 4 ? "bg-acento-500/25" : "bg-brand-500/15"}`} style={{ height: h }} />
@@ -83,7 +85,7 @@ export default async function AccountPage() {
                 const active = m.organizationId === tenant.organizationId;
                 return (
                   <li key={m.id} className={`flex items-center gap-3 rounded-xl border p-3 ${active ? "border-brand-200 bg-brand-50/60" : "border-slate-200"}`}>
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-xs font-semibold text-white">{initials(m.organization.name)}</span>
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-xs font-semibold text-slate-50">{initials(m.organization.name)}</span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-medium text-slate-900">{m.organization.name}</span>
                       <span className="block text-xs text-slate-500">{label("role", m.role)}</span>
@@ -112,6 +114,8 @@ export default async function AccountPage() {
                 ["Miembros", String(s.members)],
                 ["Presupuesto de IA al mes", formatUsd(s.aiMonthlyBudgetUsd, 2)],
                 ["Aprobación para publicar", s.requireApprovalToPublish ? "Exigida" : "No exigida"],
+                ["Modo dueño único", soleOwnerState(soleOwner).short],
+                ["Tope de gasto automático", soleOwner.switches.spendCapCop === null ? "Sin tope (sin gasto automático)" : formatMoney(soleOwner.switches.spendCapCop, "COP")],
                 ["Política de privacidad", s.hasPrivacyPolicy ? "Indicada" : "Falta"],
               ].map(([term, value]) => (
                 <div key={term} className="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0">

@@ -43,7 +43,8 @@ let ipCounter = 0;
 const nextIp = () => `10.0.0.${++ipCounter}`;
 
 async function setup() {
-  const owner = await createTestTenant();
+  // Aprobación manual: el modo dueño único se prueba en sole-owner-mode.test.ts
+  const owner = await createTestTenant("OWNER", { soleOwnerMode: false });
   const product = await createProduct(owner, {
     name: "Curso de café", type: "DIGITAL", currency: "COP", price: "200000", unitCost: "20000",
     features: "10 lecciones", benefits: "Café en casa",

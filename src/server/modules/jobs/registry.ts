@@ -1,7 +1,11 @@
 import "server-only";
 import { z } from "zod";
 import { db } from "@/server/db";
-import { PolicyError } from "@/server/errors";
+import { AppError, PolicyError } from "@/server/errors";
+import { autoImportWinners, type AutoImportSummary } from "@/server/modules/catalog/auto-import";
+import { catalogSyncPayload, scoutPayload } from "@/server/modules/catalog/schemas";
+import { candidatesToScout, scoutCandidate } from "@/server/modules/catalog/service";
+import { syncCatalog } from "@/server/modules/catalog/sync";
 import { suggestFollowup } from "@/server/modules/crm/leads";
 import { leadsToQualify, qualifyLead } from "@/server/modules/crm/qualification";
 import { getFunnel } from "@/server/modules/funnels/service";
@@ -183,6 +187,60 @@ const salesPageFlow = defineOrgJob({
   },
 });
 
+const catalogSync = defineOrgJob({
+  label: "Traer candidatos de Dropi",
+  description: "Lee el catálogo de Dropi (solo lectura) o el catálogo simulado y guarda los productos como candidatos en Descubrir. No crea productos ni pedidos.",
+  payload: catalogSyncPayload,
+  permission: "data:write",
+  schedulable: true,
+  defaults: { priority: 0, maxAttempts: 2, timeoutMs: 300_000 },
+  run: (ctx, payload, run) => syncCatalog(ctx, payload, run),
+});
+
+const scoutCandidates = defineOrgJob({
+  label: "Analizar candidatos con IA",
+  description: "Puntúa y clasifica candidatos de Descubrir con el buscador de productos. En modo dueño único, y si está activado, importa los ganadores como borrador. No publica, no compra ni gasta.",
+  payload: scoutPayload,
+  permission: "ai:run",
+  schedulable: false,
+  defaults: { priority: 5, maxAttempts: 1, timeoutMs: 600_000 },
+  async run(ctx, payload, { signal }) {
+    const ids = "candidateIds" in payload ? payload.candidateIds : await candidatesToScout(ctx, { max: payload.max });
+    const outcome = { considered: ids.length, analyzed: 0, failed: 0, simulated: 0, stoppedByBudget: false };
+    const analyzedNow: { id: string; simulated: boolean }[] = [];
+    for (const id of ids) {
+      if (signal.aborted) break;
+      try {
+        const { result, analyzed, simulated } = await scoutCandidate(ctx, id);
+        if (analyzed) {
+          outcome.analyzed += 1;
+          analyzedNow.push({ id, simulated });
+        } else outcome.failed += 1;
+        if (simulated) outcome.simulated += 1;
+        // Sin presupuesto no tiene sentido seguir con el resto.
+        if (result.status === "BUDGET_EXCEEDED") {
+          outcome.stoppedByBudget = true;
+          break;
+        }
+      } catch (error) {
+        // Un candidato que no existe o ya está descartado no detiene el resto.
+        if (!(error instanceof AppError)) throw error;
+        outcome.failed += 1;
+      }
+    }
+    if (signal.aborted) return outcome;
+    let autoImport: AutoImportSummary;
+    try {
+      autoImport = await autoImportWinners(ctx, analyzedNow, { signal });
+    } catch (error) {
+      // El análisis ya está guardado: un fallo de la importación automática no lo deshace.
+      if (!(error instanceof AppError)) console.error("[dropi.scout-candidates] importación automática:", error instanceof Error ? error.name : typeof error);
+      autoImport = { mode: "on", memberCount: 0, imported: [], skipped: { ERROR: 1 }, flows: { started: 0, existing: 0, failed: 0 } };
+    }
+    return { ...outcome, autoImport };
+  },
+});
+
 const RETENTION_DAYS = 30;
 
 const cleanup = defineSystemJob({
@@ -207,6 +265,8 @@ const cleanup = defineSystemJob({
 export const JOB_TYPES: Record<string, JobDefinition> = {
   "crm.qualify-leads": salesAgent,
   "crm.suggest-followups": suggestFollowups,
+  "dropi.catalog-sync": catalogSync,
+  "dropi.scout-candidates": scoutCandidates,
   "funnel.copywrite": copywriteFunnel,
   "research.analyze-sources": analyzeSources,
   "sales-page.flow": salesPageFlow,

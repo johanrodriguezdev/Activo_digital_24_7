@@ -26,6 +26,7 @@ import {
   updateVariantAction,
 } from "../actions";
 import { CampaignFields, CampaignStatusBadge, ContentStatusBadge } from "../campaign-fields";
+import { AdKitCard } from "./ad-kit-card";
 
 export const metadata: Metadata = { title: "Campaña" };
 
@@ -94,6 +95,7 @@ export default async function CampaignPage({ params, searchParams }: { params: P
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
         <div className="flex flex-col gap-4 xl:col-span-2">
+          <AdKitCard read={campaign.adKitView} campaignId={campaign.id} />
           <Card icon={Link2} title="Enlace con UTM" description="Así sabrás qué pedidos llegan de esta campaña.">
             <form className="mb-3 flex flex-wrap items-end gap-2">
               <label className="filter-label min-w-64 flex-1">

@@ -22,3 +22,15 @@ export function agentFailureMessage(status: AgentRunStatus | string, error?: str
 
 /** Mensaje cuando se agota el tiempo de la tarea en segundo plano. */
 export const TIMEOUT_MESSAGE = "Tiempo agotado: la tarea en segundo plano superó su tiempo máximo. Pulsa «Reanudar» para continuar desde este paso.";
+
+/** Mensajes del paso «Ofertas complementarias» (los muestra la pantalla del flujo). */
+export const EXTRAS_MESSAGES = {
+  running: "Proponiendo el order bump, el upsell y el downsell…",
+  created: "3 ofertas complementarias y 2 páginas en borrador.",
+  alreadyCreated: "Las ofertas complementarias ya estaban creadas.",
+  service: "La variante para servicios aún no está disponible.",
+  noSalesPage: "Este tipo de embudo no tiene página de venta.",
+  alreadyHasComplements: "La oferta ya tiene ofertas complementarias: revísalas en la ficha de la oferta.",
+  /** Nota de «Reanudar» si el paso falla. */
+  resume: "Puedes reanudar el flujo: los pasos anteriores no se repiten.",
+} as const;

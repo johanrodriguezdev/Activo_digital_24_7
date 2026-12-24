@@ -1,6 +1,8 @@
 import { z } from "zod";
 import type { ProductType, SalesPageKind, SectionType } from "@/generated/prisma/enums";
-import { DEFAULT_SECTIONS, EMPTY_CONTENT, NEXT_STEP_LINK, type SectionContent } from "./content";
+import { DEFAULT_SECTIONS, EMPTY_CONTENT, NEXT_STEP_LINK, SOCIAL_PROOF_PLACEHOLDER, URGENCY_NOTE, type SectionContent } from "./content";
+import { staticImageBrief } from "./image-prompts";
+import { DEFAULT_DECLINE_LABEL } from "@/server/modules/offers/complementary-rules";
 
 /**
  * Plantillas de página y de embudo. El texto entre corchetes es una guía para quien escribe: la página
@@ -19,12 +21,87 @@ export interface PageTemplate {
   name: string;
   description: string;
   kind: SalesPageKind;
+  /** Secciones por defecto (variante digital si la plantilla tiene variantes). */
   sections: TemplateSection[];
+  /** Textos por tipo de producto. Mismos tipos y orden que `sections` (lo comprueba una prueba). */
+  variants?: Partial<Record<ProductType, TemplateSection[]>>;
 }
 
 const s = (type: SectionType, content?: Partial<SectionContent>, enabled = true): TemplateSection => ({ type, enabled, content });
 
+/**
+ * «Venta PAS» (Problema → Agitación → Solución con mecanismo único), los 12 bloques del método de la skill
+ * `embudo-de-ventas`. La oferta son dos filas (PRICING y BONUSES) y hay dos filas opcionales (IMAGE y TERMS):
+ * 15 secciones con los mismos tipos y orden en las dos variantes. Prueba social y urgencia nacen
+ * desactivadas: solo las completa una persona con datos reales.
+ */
+function ventaPasSections(variant: "DIGITAL" | "PHYSICAL"): TemplateSection[] {
+  const physical = variant === "PHYSICAL";
+  const brief = (type: SectionType) => ({ imageBrief: staticImageBrief(type, variant) });
+  return [
+    s("HERO", {
+      title: "[Gran promesa: resultado que consigue tu cliente]",
+      body: physical ? "[Para quién es, qué problema resuelve y cómo se paga (contra entrega, si aplica)]" : "[Para quién es y qué problema resuelve]",
+      ctaLabel: physical ? "[Verbo + resultado, p. ej. «Quiero el mío»]" : "[Verbo + resultado, p. ej. «Quiero mi guía»]",
+      ...brief("HERO"),
+    }),
+    s("VALUE_PROPOSITION", { title: "[¿Te pasa esto?]", body: "[El problema con las palabras de tu cliente]", items: ["[Situación que vive tu cliente 1]", "[Situación 2]", "[Situación 3]"] }),
+    s("AGITATION", {
+      title: "[Lo que cuesta seguir así]",
+      body: "[Qué pierde tu cliente si no lo resuelve y qué ya probó sin éxito, con empatía]",
+      items: ["[Lo que ya probó y no funcionó]", "[Lo que le cuesta seguir igual: tiempo, dinero o tranquilidad]", "[Situación 3]"],
+    }),
+    s("MECHANISM", { title: "[Nombre memorable de tu método o producto]", body: "[Por qué funciona cuando otras cosas fallan]", items: ["[Pilar 1]", "[Pilar 2]", "[Pilar 3]"] }),
+    physical
+      ? s("FEATURES", { title: "Características", items: ["[Material, medidas o capacidad]", "[Qué viene en la caja]", "[Cómo se usa]"] })
+      : s("FEATURES", { title: "Todo lo que recibes", items: ["[Módulo o elemento incluido 1]", "[Elemento incluido 2]", "[Formato y acceso: dónde y cuándo]"] }),
+    s("IMAGE", { title: physical ? "[Descripción de la foto real del producto]" : "[Descripción del mockup del producto]", ...brief("IMAGE") }, false),
+    s("BENEFITS", { title: "Lo que vas a conseguir", items: ["[Beneficio 1]", "[Beneficio 2]", "[Beneficio 3]"] }),
+    s("SOCIAL_PROOF", { title: SOCIAL_PROOF_PLACEHOLDER.title, body: SOCIAL_PROOF_PLACEHOLDER.body, items: [...SOCIAL_PROOF_PLACEHOLDER.items], imageBrief: SOCIAL_PROOF_PLACEHOLDER.imageBrief }, false),
+    s("PRICING", { title: "[Título de la sección de precio]", ctaLabel: physical ? "[Texto del botón, p. ej. «Pedir ahora»]" : "[Texto del botón de compra]" }),
+    s("BONUSES", { title: "Además recibes" }, false),
+    s("GUARANTEE", { title: "Garantía" }, false),
+    s("TERMS", { title: physical ? "Envío y devoluciones" : "Condiciones" }, false),
+    s("URGENCY", { title: "[Motivo real para decidir hoy]", body: URGENCY_NOTE, ...brief("URGENCY") }, false),
+    s("FAQ", {
+      title: "Preguntas frecuentes",
+      items: physical
+        ? ["[¿Cuánto tarda el envío?] | [Respuesta]", "[¿Hay pago contra entrega? (si aplica)] | [Respuesta]", "[¿Cómo puedo pagar?] | [Respuesta]"]
+        : ["[¿Cómo y cuándo accedo?] | [Respuesta]", "[¿Es para mí si…?] | [Respuesta]", "[¿Cómo puedo pagar?] | [Respuesta]"],
+      ...brief("FAQ"),
+    }),
+    s("CTA", { title: "[Invitación final a actuar: qué gana y qué pierde si no actúa]", ctaLabel: "[Verbo + resultado]" }),
+  ];
+}
+
+/**
+ * Página corta de upsell o downsell (etapa 5 del método): titular, por qué ahora, qué incluye, precio con
+ * «Sí, lo quiero» (al enlace de pago de la oferta complementaria) y un rechazo neutro «No, gracias» que lleva
+ * al siguiente paso del embudo. El precio no se escribe: sale de la oferta complementaria aprobada.
+ */
+function complementSections(kind: "UPSELL" | "DOWNSELL"): TemplateSection[] {
+  const upsell = kind === "UPSELL";
+  return [
+    s("HERO", {
+      title: upsell ? "[Titular: el siguiente paso lógico tras la compra]" : "[Titular: una opción más sencilla]",
+      body: upsell ? "[Qué añade y para quién, en una o dos frases]" : "[En qué se diferencia del upsell: más simple y más barato]",
+    }),
+    s("VALUE_PROPOSITION", { title: "Por qué ahora", body: "[Por qué tiene sentido añadirlo justo ahora, sin presión ni urgencia inventada]" }),
+    s("FEATURES", { title: "Qué incluye", items: ["[Elemento incluido 1]", "[Elemento incluido 2]"] }),
+    s("PRICING", { ctaLabel: "Sí, lo quiero" }),
+    s("DECLINE", { ctaLabel: DEFAULT_DECLINE_LABEL, ctaUrl: NEXT_STEP_LINK }),
+  ];
+}
+
 export const PAGE_TEMPLATES: PageTemplate[] = [
+  {
+    key: "venta-pas",
+    name: "Venta PAS",
+    description: "Página larga con el método Problema, Agitación y Solución: mecanismo único, beneficios, oferta y preguntas. El texto guía se adapta a productos digitales o físicos.",
+    kind: "SALES",
+    sections: ventaPasSections("DIGITAL"),
+    variants: { PHYSICAL: ventaPasSections("PHYSICAL") },
+  },
   {
     key: "venta-completa",
     name: "Venta completa",
@@ -129,6 +206,20 @@ export const PAGE_TEMPLATES: PageTemplate[] = [
     ],
   },
   {
+    key: "upsell",
+    name: "Upsell",
+    description: "Página corta tras la compra con la oferta de mayor valor: «Sí, lo quiero» o «No, gracias». La crea «Crear embudo con IA».",
+    kind: "UPSELL",
+    sections: complementSections("UPSELL"),
+  },
+  {
+    key: "downsell",
+    name: "Downsell",
+    description: "Página corta que solo ve quien rechaza el upsell: una opción más simple y más barata. La crea «Crear embudo con IA».",
+    kind: "DOWNSELL",
+    sections: complementSections("DOWNSELL"),
+  },
+  {
     key: "en-blanco",
     name: "En blanco",
     description: "Las secciones básicas sin texto.",
@@ -164,7 +255,7 @@ export const FUNNEL_TEMPLATES: FunnelTemplate[] = [
     productTypes: ["DIGITAL"],
     steps: [
       { template: "captacion", slugSuffix: "registro", title: "Captación" },
-      { template: "venta-completa", slugSuffix: "oferta", title: "Venta" },
+      { template: "venta-pas", slugSuffix: "oferta", title: "Venta" },
       { template: "gracias", slugSuffix: "gracias", title: "Gracias" },
     ],
   },
@@ -194,7 +285,7 @@ export const FUNNEL_TEMPLATES: FunnelTemplate[] = [
     description: "Venta de un producto con envío y confirmación del pedido. El botón lleva a tu enlace de pago o de pedido.",
     productTypes: ["PHYSICAL"],
     steps: [
-      { template: "producto-fisico", slugSuffix: "comprar", title: "Venta" },
+      { template: "venta-pas", slugSuffix: "comprar", title: "Venta" },
       { template: "gracias", slugSuffix: "pedido-recibido", title: "Gracias" },
     ],
   },
@@ -237,13 +328,25 @@ export function funnelTemplate(key: string | null | undefined): FunnelTemplate |
   return FUNNEL_TEMPLATES.find((t) => t.key === key) ?? null;
 }
 
+/** Secciones de la plantilla para un tipo de producto: su variante o, si no tiene (SERVICE o sin tipo), la de por defecto. */
+export function templateVariant(template: PageTemplate, productType?: ProductType | null): TemplateSection[] {
+  return (productType ? template.variants?.[productType] : undefined) ?? template.sections;
+}
+
 /**
  * Contenido inicial de las secciones de una plantilla. En un embudo, los botones de captación y de
- * agradecimiento que no llevan a un pago apuntan al paso siguiente.
+ * agradecimiento que no llevan a un pago apuntan al paso siguiente. Con `productType`, se usa la variante
+ * de la plantilla para ese tipo de producto (mismos tipos y orden, distinto texto guía).
  */
-export function templateSections(template: PageTemplate, options: { inFunnel: boolean; isLastStep: boolean; checkoutUrl?: string | null }) {
-  return template.sections.map((section, position) => {
+export function templateSections(template: PageTemplate, options: { inFunnel: boolean; isLastStep: boolean; checkoutUrl?: string | null; productType?: ProductType | null; complementCheckoutUrl?: string | null }) {
+  return templateVariant(template, options.productType).map((section, position) => {
     const content: SectionContent = { ...EMPTY_CONTENT, ...section.content };
+    // Upsell y downsell: «Sí, lo quiero» lleva al enlace de pago de la oferta complementaria (lo pone una persona)
+    // y «No, gracias», siempre al siguiente paso del embudo.
+    if (template.kind === "UPSELL" || template.kind === "DOWNSELL") {
+      if (section.type === "PRICING") content.ctaUrl = options.complementCheckoutUrl ?? null;
+      if (section.type === "DECLINE") content.ctaUrl = NEXT_STEP_LINK;
+    }
     if (section.type === "CTA" && template.kind === "THANK_YOU" && options.inFunnel && !options.isLastStep) content.ctaUrl = NEXT_STEP_LINK;
     // En venta, los botones de compra (portada, precio y cierre) apuntan al enlace de pago o de pedido que indica una persona.
     if (template.kind === "SALES" && options.checkoutUrl && (section.type === "CTA" || ((section.type === "HERO" || section.type === "PRICING") && content.ctaLabel))) content.ctaUrl = options.checkoutUrl;
@@ -252,7 +355,7 @@ export function templateSections(template: PageTemplate, options: { inFunnel: bo
 }
 
 /** Plantillas de venta que puede elegir el diseñador de páginas (sin «En blanco»). */
-export const SALES_TEMPLATE_KEYS = ["venta-completa", "venta-corta", "producto-fisico"] as const;
+export const SALES_TEMPLATE_KEYS = ["venta-pas", "venta-completa", "venta-corta", "producto-fisico"] as const;
 export type SalesTemplateKey = (typeof SALES_TEMPLATE_KEYS)[number];
 
 /** Tipos de sección de una plantilla, en su orden original. */

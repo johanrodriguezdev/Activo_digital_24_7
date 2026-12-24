@@ -19,7 +19,10 @@ import {
   recoverStaleJobs,
   retryJob,
   runNextJob,
+  schedulableJobTypes,
 } from "@/server/modules/jobs/service";
+import { describeJobResult } from "@/server/modules/jobs/results";
+import { updateScoutSettings } from "@/server/modules/catalog/settings";
 import { createProduct } from "@/server/modules/products/service";
 import { SALES_PAGE_FLOW_TIMEOUT_MS } from "@/server/modules/sales-page-flow/budget";
 import { approveFlowOffer, getSalesPageFlow, startSalesPageFlow } from "@/server/modules/sales-page-flow/service";
@@ -285,7 +288,8 @@ describe("cola de tareas", () => {
   });
 
   it("recorre el flujo de embudo con IA: oferta → aprobación humana → embudo con páginas revisadas (proveedor de prueba)", async () => {
-    const owner = await createTestTenant();
+    // Aprobación manual: el modo dueño único se prueba en sole-owner-mode.test.ts
+    const owner = await createTestTenant("OWNER", { soleOwnerMode: false });
     const product = await createProduct(owner, { name: "Lámpara solar", type: "PHYSICAL", currency: "COP", price: "90000", unitCost: "30000", benefits: "Ilumina sin cables" });
     // CA-21: el payload se valida al encolar.
     await expect(enqueueJob(owner, "sales-page.flow", { flowId: "  " })).rejects.toBeInstanceOf(ValidationError);
@@ -295,7 +299,7 @@ describe("cola de tareas", () => {
     expect((await runNextJob(WORKER))?.outcome).toBe("SUCCEEDED");
     let flow = await getSalesPageFlow(owner, flowId);
     expect(flow.status).toBe("WAITING_APPROVAL");
-    expect(flow.steps.map((s) => s.status)).toEqual(["SUCCEEDED", "WAITING", "PENDING", "PENDING", "PENDING", "PENDING", "PENDING"]);
+    expect(flow.steps.map((s) => s.status)).toEqual(["SUCCEEDED", "WAITING", "PENDING", "PENDING", "PENDING", "PENDING", "PENDING", "PENDING", "PENDING"]);
     expect(flow.steps[0]!.simulated).toBe(true);
     expect(flow.pendingVersion).not.toBeNull();
     expect(flow.canApprove).toBe(true);
@@ -311,12 +315,13 @@ describe("cola de tareas", () => {
     // CA-10: embudo de producto físico con la página principal en borrador, redactada y revisada, marcada como simulada.
     flow = await getSalesPageFlow(owner, flowId);
     expect(flow.status).toBe("SUCCEEDED");
-    expect(flow.steps.map((s) => s.status)).toEqual(["SUCCEEDED", "SUCCEEDED", "SUCCEEDED", "SUCCEEDED", "SUCCEEDED", "SUCCEEDED", "SUCCEEDED"]);
+    expect(flow.steps.map((s) => s.status)).toEqual(["SUCCEEDED", "SUCCEEDED", "SUCCEEDED", "SUCCEEDED", "SUCCEEDED", "SUCCEEDED", "SUCCEEDED", "SUCCEEDED", "SUCCEEDED"]);
     expect(flow.simulated).toBe(true);
     const page = await getSalesPage(owner, flow.salesPageId!);
     expect(page).toMatchObject({ status: "DRAFT", kind: "SALES", offerId: flow.offerId, simulated: true });
     expect(flow.funnelTemplate).toBe("producto-fisico-gracias");
-    expect(flow.steps[3]!.message).toContain("producto-fisico");
+    // La página de venta del embudo físico usa «Venta PAS» (S-5).
+    expect(flow.steps[3]!.message).toContain("venta-pas");
     expect(page.sections.some((s) => s.enabled && s.type === "IMAGE")).toBe(false);
     const result = (await getJob(owner, run!.job.id)).result as Record<string, unknown>;
     expect(result).toMatchObject({ flowId, productId: product.id, status: "SUCCEEDED" });
@@ -326,10 +331,10 @@ describe("cola de tareas", () => {
     expect(campaign).toMatchObject({ budget: null, offerId: flow.offerId, salesPageId: flow.salesPageId });
     expect(campaign.objective).toContain("Vender");
 
-    // CA-12: volver a ejecutar el job no repite pasos ni crea otro embudo (venta + gracias).
+    // CA-12: volver a ejecutar el job no repite pasos ni crea otro embudo (venta + upsell + downsell + gracias).
     await enqueueJob(owner, "sales-page.flow", { flowId }, { idempotencyKey: "otra-vez" });
     expect((await runNextJob(WORKER))?.outcome).toBe("SUCCEEDED");
-    expect(await db.salesPage.count({ where: { organizationId: owner.organizationId } })).toBe(2);
+    expect(await db.salesPage.count({ where: { organizationId: owner.organizationId } })).toBe(4);
     expect(await db.funnel.count({ where: { organizationId: owner.organizationId } })).toBe(1);
     expect(await db.campaign.count({ where: { organizationId: owner.organizationId } })).toBe(1);
     expect((await getSalesPageFlow(owner, flowId)).status).toBe("SUCCEEDED");
@@ -354,5 +359,68 @@ describe("cola de tareas", () => {
     // Al día siguiente la anterior sigue pendiente: no se duplica.
     expect(await enqueueDueScheduledTasks(new Date(day.getTime() + 1441 * 60_000))).toBe(0);
     expect(await db.job.count({ where: { scheduledTaskId: task.id } })).toBe(1);
+  });
+});
+
+describe("tareas de Descubrir (Dropi)", () => {
+  it("CA-10, CA-22 y CA-32: registradas con su permiso, programable solo la sincronización, y validan la carga", async () => {
+    expect(JOB_TYPES["dropi.catalog-sync"]).toMatchObject({ permission: "data:write", schedulable: true, defaults: { priority: 0, maxAttempts: 2, timeoutMs: 300_000 } });
+    expect(JOB_TYPES["dropi.scout-candidates"]).toMatchObject({ permission: "ai:run", schedulable: false, defaults: { priority: 5, maxAttempts: 1, timeoutMs: 600_000 } });
+    expect(schedulableJobTypes().map((t) => t.type)).toContain("dropi.catalog-sync");
+    expect(schedulableJobTypes().map((t) => t.type)).not.toContain("dropi.scout-candidates");
+    const owner = await createTestTenant();
+    await expect(enqueueJob(owner, "dropi.catalog-sync", { source: "simulado", maxItems: 500 })).rejects.toBeInstanceOf(ValidationError);
+    await expect(enqueueJob(owner, "dropi.catalog-sync", { source: "simulado", minPrice: "10", maxPrice: "5" })).rejects.toBeInstanceOf(ValidationError);
+    await expect(enqueueJob(owner, "dropi.scout-candidates", { candidateIds: [] })).rejects.toBeInstanceOf(ValidationError);
+    // Programable cada semana con la carga por defecto (fuente Dropi).
+    const task = await createScheduledTask(owner, { name: "Catálogo semanal", jobType: "dropi.catalog-sync", intervalMinutes: "10080" });
+    expect(task.payload).toEqual({ source: "dropi", maxItems: 50 });
+  });
+
+  it("CA-11 y CA-22: sincroniza con el simulado y analiza; un candidato que falla no detiene los demás", async () => {
+    const owner = await createTestTenant();
+    await updateScoutSettings(owner, { shippingCost: "5000", returnRatePct: "10", returnCost: "10000", autoImportWinners: "false" });
+    await enqueueJob(owner, "dropi.catalog-sync", { source: "simulado" });
+    expect((await runNextJob(WORKER))?.outcome).toBe("SUCCEEDED");
+    const candidates = await db.catalogCandidate.findMany({ where: { organizationId: owner.organizationId }, orderBy: { externalId: "asc" } });
+    expect(candidates).toHaveLength(8);
+    expect(candidates.every((c) => c.dataOrigin === "TEST")).toBe(true);
+
+    const queued = await enqueueJob(owner, "dropi.scout-candidates", { candidateIds: ["no-existe", candidates[0]!.id] });
+    expect((await runNextJob(WORKER))?.outcome).toBe("SUCCEEDED");
+    const result = (await getJob(owner, queued.job.id)).result as Record<string, unknown>;
+    expect(result).toMatchObject({ analyzed: 1, failed: 1, simulated: 1, autoImport: { mode: "off" } });
+    expect(await db.catalogCandidate.findUniqueOrThrow({ where: { id: candidates[0]!.id } })).toMatchObject({ status: "ANALYZED" });
+    expect(await db.product.count({ where: { organizationId: owner.organizationId } })).toBe(0);
+  });
+
+  it("CA-13: sin conexión con Dropi la sincronización falla con un mensaje claro y sin reintentar", async () => {
+    const owner = await createTestTenant();
+    await enqueueJob(owner, "dropi.catalog-sync", {});
+    expect((await runNextJob(WORKER))?.outcome).toBe("FAILED");
+    const job = await db.job.findFirstOrThrow({ where: { organizationId: owner.organizationId, type: "dropi.catalog-sync" } });
+    expect(job.lastError).toContain("Conecta Dropi");
+  });
+
+  it("modo dueño único de punta a punta: con 1 miembro importa; con 2, se pausa y lo dice el resultado", async () => {
+    const owner = await createTestTenant();
+    await updateScoutSettings(owner, { shippingCost: "5000", returnRatePct: "10", returnCost: "10000" });
+    await enqueueJob(owner, "dropi.catalog-sync", { source: "simulado" });
+    await runNextJob(WORKER);
+    const solo = await enqueueJob(owner, "dropi.scout-candidates", { onlyNew: "true", max: "4" });
+    expect((await runNextJob(WORKER))?.outcome).toBe("SUCCEEDED");
+    const soloResult = (await getJob(owner, solo.job.id)).result as { analyzed: number; autoImport: { mode: string; imported: unknown[] } };
+    expect(soloResult.analyzed).toBe(4);
+    expect(soloResult.autoImport.mode).toBe("on");
+    expect(soloResult.autoImport.imported.length).toBeGreaterThan(0);
+    expect(describeJobResult("dropi.scout-candidates", soloResult)?.counts).toContainEqual({ label: "Importados automáticamente", value: soloResult.autoImport.imported.length });
+
+    await addMember(owner, "MEMBER");
+    const team = await enqueueJob(owner, "dropi.scout-candidates", { onlyNew: "true", max: "4" });
+    expect((await runNextJob(WORKER))?.outcome).toBe("SUCCEEDED");
+    const teamResult = (await getJob(owner, team.job.id)).result as { autoImport: { mode: string; notice: string } };
+    expect(teamResult.autoImport).toMatchObject({ mode: "paused" });
+    const described = describeJobResult("dropi.scout-candidates", teamResult);
+    expect(described?.lines.map((l) => l.text).join(" ")).toContain("2 miembros");
   });
 });

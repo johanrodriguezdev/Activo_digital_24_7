@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Target } from "lucide-react";
-import { EmptyState, LinkButton, Notice, PageHeader, ResultCount, Table, TableLink, Td, Th } from "@/components/ui";
+import { ChevronDown, SlidersHorizontal, Target } from "lucide-react";
+import { EmptyState, ICON_STROKE, LinkButton, Notice, PageHeader, ResultCount, Table, TableLink, Td, Th } from "@/components/ui";
 import { formatDate, formatMoney } from "@/lib/format";
 import { label, optionsOf } from "@/lib/labels";
 import { leadFunnel, listLeads } from "@/server/modules/crm/leads";
@@ -56,6 +56,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
   const canWrite = can(tenant, "data:write");
   const showingNonReal = filters.origin && filters.origin !== "REAL";
   const filtered = Boolean(filters.q || filters.stage || filters.ownerId || filters.overdue || temperature);
+  const secondary = [filters.ownerId, temperature, filters.overdue].filter(Boolean).length;
 
   return (
     <>
@@ -80,38 +81,53 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
             key={f.stage}
             href={`/prospectos?stage=${f.stage}${filters.origin ? `&origin=${filters.origin}` : ""}`}
             aria-current={filters.stage === f.stage ? "true" : undefined}
-            className={`surface group relative overflow-hidden p-3 pt-4 transition-shadow hover:shadow-card-hover ${filters.stage === f.stage ? "ring-2 ring-brand-500" : ""}`}
+            className={`surface group relative p-3 transition-shadow hover:shadow-card-hover ${filters.stage === f.stage ? "ring-2 ring-brand-500" : ""}`}
           >
-            <span className={`absolute inset-x-0 top-0 h-1 ${STAGE_COLOR[f.stage] ?? "bg-slate-300"}`} aria-hidden />
-            <p className="text-xs font-medium text-slate-500">{label("leadStage", f.stage)}</p>
-            <p className="mt-1 text-[1.75rem]/8 font-light tracking-[-0.02em] text-slate-900 tabular-nums">{f.count}</p>
+            <p className="flex items-center gap-1.5 text-xs font-medium text-slate-500"><span className={`h-1.5 w-1.5 shrink-0 rounded-full ${STAGE_COLOR[f.stage] ?? "bg-slate-300"}`} aria-hidden />{label("leadStage", f.stage)}</p>
+            <p className={`mt-1 text-2xl/8 font-semibold tracking-[-0.02em] tabular-nums ${f.count === 0 ? "text-slate-300" : "text-slate-900"}`}>{f.count}</p>
             {f.values.map((v) => <p key={v.currency} className="truncate text-xs text-slate-600">{formatMoney(v.total, v.currency)}</p>)}
           </Link>
         ))}
       </section>
       <p className="-mt-4 mb-4 px-1 text-xs/5 text-slate-500">Valor estimado introducido manualmente; no es facturación. Sin conversión entre monedas.</p>
 
-      <form className="filter-bar" role="search">
+      {/* Fila primaria (buscar, etapa, orden) y filtros secundarios plegados, como en productos. */}
+      <form className="filter-panel sm:grid-cols-[minmax(0,1fr)_12rem_14rem_auto]" role="search">
         <input type="search" name="q" defaultValue={filters.q} placeholder="Título o contacto" aria-label="Buscar prospectos" className="field-control" />
         <select name="stage" defaultValue={filters.stage ?? ""} aria-label="Etapa" className="field-control">
           <option value="">Todas las etapas</option>
           {optionsOf("leadStage").map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </select>
-        <select name="owner" defaultValue={filters.ownerId ?? ""} aria-label="Responsable" className="field-control">
-          <option value="">Todos los responsables</option>
-          {members.map((m) => <option key={m.user.id} value={m.user.id}>{m.user.name || m.user.email}</option>)}
-        </select>
-        <select name="temp" defaultValue={temperature ?? ""} aria-label="Temperatura" className="field-control">
-          <option value="">Cualquier temperatura</option>
-          {optionsOf("leadTemperature").map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-          <option value="NONE">Sin clasificar</option>
-        </select>
         <select name="sort" defaultValue={sortHot ? "hot" : ""} aria-label="Orden" className="field-control">
           <option value="">Más recientes primero</option>
           <option value="hot">Más calientes primero</option>
         </select>
-        <label className="flex cursor-pointer items-center gap-2 self-stretch rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-700 shadow-xs hover:border-slate-400 has-[:checked]:border-brand-500 has-[:checked]:bg-brand-50 has-[:checked]:text-brand-800"><input type="checkbox" name="overdue" value="1" defaultChecked={filters.overdue} className="h-4 w-4" /> Próxima acción vencida</label>
-        <button className="btn btn-secondary">Filtrar</button>
+        <button className="btn btn-secondary col-span-2 sm:col-span-1">Filtrar</button>
+        <details open={secondary > 0} className="group/more">
+          <summary>
+            <SlidersHorizontal aria-hidden strokeWidth={ICON_STROKE} />
+            Más filtros
+            {secondary > 0 ? (
+              <span className="rounded-full bg-brand-50 px-1.5 text-xs/5 font-semibold text-brand-700 tabular-nums ring-1 ring-brand-200 ring-inset">
+                {secondary}
+                <span className="sr-only"> activos</span>
+              </span>
+            ) : null}
+            <ChevronDown aria-hidden strokeWidth={ICON_STROKE} className="transition-transform group-open/more:rotate-180" />
+          </summary>
+          <div className="2xl:grid-cols-3!">
+            <select name="owner" defaultValue={filters.ownerId ?? ""} aria-label="Responsable" className="field-control">
+              <option value="">Todos los responsables</option>
+              {members.map((m) => <option key={m.user.id} value={m.user.id}>{m.user.name || m.user.email}</option>)}
+            </select>
+            <select name="temp" defaultValue={temperature ?? ""} aria-label="Temperatura" className="field-control">
+              <option value="">Cualquier temperatura</option>
+              {optionsOf("leadTemperature").map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              <option value="NONE">Sin clasificar</option>
+            </select>
+            <label className="col-span-2 flex min-h-10 cursor-pointer items-center gap-2 rounded-md border border-slate-300 bg-white px-3 text-sm text-slate-700 shadow-xs hover:border-slate-400 has-[:checked]:border-brand-500 has-[:checked]:bg-brand-50 has-[:checked]:text-brand-800 sm:col-span-1"><input type="checkbox" name="overdue" value="1" defaultChecked={filters.overdue} className="h-4 w-4" /> Próxima acción vencida</label>
+          </div>
+        </details>
       </form>
 
       <ResultCount count={leads.length} noun={["prospecto", "prospectos"]} filtered={filtered} clearHref="/prospectos" limit={300} />

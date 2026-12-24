@@ -4,6 +4,70 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+### Añadido (2026-11-09, order bump, upsell y downsell)
+- **Ofertas complementarias** (`ComplementaryOffer`): order bump, upsell y downsell ligados a la oferta principal, con precio en `Decimal(14,2)`, estado (borrador, pendiente, aprobada, archivada) y enlace de pago que solo pone una persona. El precio de la IA es una **propuesta** (`priceProposed`); páginas, texto copiable y publicación solo usan `approvedPrice`, que se fija al aprobar (`offer.approve`, riesgo 3; en modo dueño único lo resuelve el interruptor de ofertas).
+- Reglas por código (`offers/complementary-rules.ts`): bump entre el 10 % y el 30 % del precio principal (aviso para una persona, regla dura para la IA), upsell mayor que el principal, downsell menor que el upsell y distinto (nunca el mismo producto rebajado), rechazo neutro («No, gracias») sin textos que avergüencen.
+- **Agente `offer-complements`** y paso 9 «Ofertas complementarias» en «Crear embudo con IA»: una sola ejecución (peor caso 240,5 s) propone las 3 ofertas según el tipo de producto, el texto de la casilla del checkout y dos páginas cortas (`UPSELL` y `DOWNSELL`) que quedan en el embudo como venta → upsell → downsell → gracias. Se omite con productos de servicio y embudos sin página de venta. Los flujos de 8 pasos se leen con el paso omitido si ya terminaron.
+- Ficha de la oferta: tarjeta «Ofertas complementarias» (`#complementarias`) con precio propuesto o aprobado, «Copiar texto del checkout» (solo aprobado), enlace de pago, aprobar o pedir aprobación, editar y archivar. Enlaces desde la ficha del producto y el resultado del flujo. Vista pública: «No, gracias» como enlace de texto y sin barra fija de compra en upsell y downsell.
+- Migración aditiva `20261109160000_complementary_offers` (2 `CREATE TYPE`, 1 `CREATE TABLE`, 4 índices, 5 FK desde la tabla nueva y 3 `ALTER TYPE … ADD VALUE`); **pendiente de aplicar** en desarrollo. El cliente de Prisma ya está generado: hasta aplicarla, las pantallas que leen la tabla nueva fallan en el servidor de desarrollo.
+
+### Corregido (2026-11-09, defectos de la fase 4, vuelta 1)
+- «No, gracias» del upsell ya no vuelve a la misma página si el downsell no está publicado o está archivado: salta al siguiente paso publicado (gracias). Sin ningún paso posterior publicado, la página pública no muestra el enlace «siguiente». El paso siguiente público siempre es una página posterior y publicada (`publishedNextFunnelStep`), así que no hay bucles (D-1).
+- El espacio libre para el titular de los prompts de imagen solo se descuenta si la cláusula termina ahí: «negative space for the headline SALE NOW 50 OFF» se rechaza y «negative space on the right third for headline» sigue aceptado (D-2).
+- El simulado de producto físico propone la «Unidad sin accesorios» al 80 % del precio principal (144 000 con una oferta de 180 000), no por encima. El prompt del estratega lo indica; no es una regla dura nueva (D-3).
+
+### Corregido (2026-11-09, defectos de la fase 3)
+- La secuencia ya no repite «día 1 · día 1»: si el momento ya dice el día, no se añade (D-1).
+- «Revisar la secuencia» abre la secuencia de ese flujo (`?secuencia=<id>`), no la última del producto; un id de otra organización o de otro producto da 404 (D-2).
+- Los prompts de imagen rechazan también el texto pedido sin comillas («with the words», «text saying», «headline», «caption», «logo of»…); el espacio libre para el titular sigue permitido (D-3). Copywriter v9 con esa aclaración.
+- Un producto con corchetes en el nombre («[DEMO] …») ya no hace fallar el paso «Redacción»: el nombre real no cuenta como marcador de plantilla (O-1).
+
+### Añadido (2026-11-09, anuncio gancho y secuencia de seguimiento)
+- **Anuncio gancho** en el paso «Campaña» de «Crear embudo con IA»: el asistente de campañas (v3) genera, en la misma llamada, 3 hooks (dolor, curiosidad o mecanismo, y resultado o identidad), el formato (imagen, carrusel o video corto), el texto principal, el titular, el CTA, el guion de 3 s en video y un prompt de imagen en inglés sin texto (4:5 feed, 9:16 historias). Se guarda en la campaña y se ve en `/campanas/[id]` con «Copiar texto» y «Copiar prompt». La app no lo publica.
+- **Secuencia de seguimiento**: paso 8 «Seguimiento» y agente `followup-sequence`, con 5 mensajes en borrador (email o WhatsApp) según el tipo de producto y el pago contra entrega. Pantalla `/productos/[id]/seguimiento` con «Copiar» y enlace desde la ficha. **No se envía nada**: un envío futuro exigirá consentimiento, `followup.send` y el interruptor «enviar» (ver `SECURITY_MODEL.md`).
+- **Pago contra entrega** (`Product.cashOnDelivery`): casilla en «Proveedor y envío» (solo físicos); los productos importados de Descubrir lo traen marcado. Los ya importados no se rellenan: márcalos en el formulario.
+- Si una organización tiene una versión personalizada de las instrucciones del asistente de campañas, el paso «Campaña» falla con el mensaje del `check` hasta que active la v3 desde Agentes.
+- Migración aditiva `20261109140000_ad_kit_followup_sequence` (2 `ADD COLUMN`, 1 `CREATE TABLE`, 2 índices y 4 FK); **pendiente de aplicar** en desarrollo.
+
+### Corregido (2026-11-09, defectos bajos de la página de venta PAS)
+- La prueba social de la IA usa siempre los marcadores fijos, aunque el modelo devuelva un texto entero entre corchetes (D1).
+- Los avisos del diseñador se leen como prohibición: «No actives la prueba social ni la urgencia…», «No actives la imagen ni el video…», «No actives la garantía…» y «No actives los bonos…» (D2).
+
+### Añadido (2026-11-09, página de venta PAS)
+- **Plantilla «Venta PAS»** (`venta-pas`, recomendada y primera en «Nueva página»): 15 secciones con los 12 bloques del método Problema → Agitación → Solución con mecanismo único, con texto guía distinto para productos digitales y físicos. Pasa a ser la página de venta de los embudos `captacion-venta-gracias` y `producto-fisico-gracias`, y la que elige por defecto el diseñador (v7) para digitales y físicos. Las plantillas antiguas no cambian.
+- **Cuatro tipos de sección** (`AGITATION`, `MECHANISM`, `SOCIAL_PROOF` y `URGENCY`) con render público (sin estrellas, contadores ni cuentas atrás), editor, etiquetas y ayudas. Migración aditiva `20261109120000_section_types_pas` (4 `ALTER TYPE … ADD VALUE`), aplicada en desarrollo.
+- **Copywriter v8**: brief PAS (avatar, problema, agitación, mecanismo y gran promesa, visible en la ejecución del agente), español neutro latinoamericano y, por sección, una **imagen sugerida** con un prompt en inglés sin texto («Copiar prompt» en el editor; nunca llega a la página pública).
+- Honestidad por código: la IA nunca escribe la prueba social (siempre marcadores) ni la urgencia (se desactiva con la nota «Activa esta sección solo si tienes una urgencia real…»); no se publican si llevan texto de un agente; solo una persona puede guardarlas. El copywriter y el revisor (v3) detectan promesas de curar o de ingresos.
+
+### Corregido (2026-11-09, defectos bajos del modo dueño único)
+- `requestApproval` solo bloquea la organización (`FOR UPDATE`) cuando el modo dueño único está activo; el contrato «llamar antes de insertar filas de la organización» queda documentado.
+- La línea de estado de la tarjeta «Modo dueño único» ya no es una región viva (`role="status"`).
+- La importación automática de Descubrir no importa nada con el modo dueño único apagado: queda en pausa con un aviso y se audita con `MODO_DESACTIVADO`.
+- El registro de cambios indica que las migraciones `catalog_candidates` y `sole_owner_mode` ya están aplicadas.
+
+### Añadido (2026-11-09, modo dueño único en toda la app)
+- **Modo dueño único** (regla `sole-owner:v1`): con un solo miembro que puede aprobar y el modo activo, las solicitudes de aprobación se resuelven solas, en la misma transacción y en nombre del dueño (actor SYSTEM, nunca un agente), con auditoría `approval.approve` y `metadata.autoApproved`. Con 2 o más miembros, decide una persona aunque el ajuste siga marcado, y la interfaz lo explica.
+- Interruptores en **Administración › Modo dueño único**: ofertas y borradores (activado), publicar páginas, enviar mensajes (solo con consentimiento registrado) y gastar (solo en COP, hasta un tope mensual con `Decimal`; sin tope no hay gasto automático). Reembolsos y condiciones nunca se aprueban solos. Envío y gasto quedan preparados, sin envío ni gasto real conectados.
+- **Aprobaciones**: pestaña «Automáticas», insignia «Aprobado automáticamente» con la regla y el dueño, y estado vacío propio. **Cuenta** muestra el estado del modo y el tope. La barra lateral añade «· Dueño único» al rol cuando el modo se aplica.
+- **Cambio de comportamiento por defecto (aceptado por el usuario, R-1):** tras la migración, las organizaciones existentes con un solo miembro empiezan con el modo activo y la aprobación automática de **ofertas** encendida. Publicar, enviar y gastar quedan apagados. Se puede desactivar en Administración.
+- El lanzamiento automático de Descubrir ya no simula la decisión de una persona: aprueba la regla dentro de la solicitud y, si el modo o su interruptor está apagado, el flujo espera a una persona.
+- Migración aditiva `20261108130000_sole_owner_mode` (6 columnas en `Organization`, 4 en `Approval`); aplicada en desarrollo (comprobado con `prisma migrate status` contra el puerto 5433 el 2026-11-09).
+
+### Añadido (2026-11-08, Descubrir productos con Dropi)
+- **Productos › Descubrir** (`/productos/descubrir`): candidatos del catálogo de Dropi (o de un catálogo simulado TEST) con filtros en la URL, puntuación de 0 a 100 y clasificación Ganador, Prometedor o Descartar. Los datos que faltan se muestran como «desconocido», nunca como 0.
+- **Conexión con Dropi** por organización con el token de integración, cifrado con AES-256-GCM (`APP_ENCRYPTION_KEY`); solo se muestran sus 4 últimos caracteres. Solo lectura del catálogo. El cliente de Dropi está aislado en un archivo y su contrato está **sin verificar** hasta ejecutar `.local/dropi-sondeo.mts`.
+- Tareas `dropi.catalog-sync` (programable cada semana) y `dropi.scout-candidates`, y el agente **buscador de productos** (`product-scout`). El margen (con supuestos de envío y devoluciones de la organización), el total y la clasificación los calcula el código.
+- **Importar como producto**: crea un producto en borrador, físico y de dropshipping, auditado. Solo una persona; o, en **modo dueño único** (un solo miembro), la tarea de análisis importa los ganadores que cumplen las reglas y puede lanzar «Crear embudo con IA» (todo en borrador).
+- `formatMoney(null)` devuelve «desconocido» en lugar de «$ 0». `ActionForm` admite `id` para enviarlo desde un botón de fuera.
+- Migración aditiva `20261108120000_catalog_candidates` (3 enums y 3 tablas nuevas); aplicada en desarrollo (comprobado con `prisma migrate status` contra el puerto 5433 el 2026-11-09).
+
+### Corregido (2026-11-08, Descubrir: primera revisión de QA)
+- El motivo de un margen «desconocido» nombra el dato que falta (precio sugerido, costo del proveedor o el supuesto concreto) en lugar de culpar siempre a los supuestos.
+- Los candidatos simulados ya no dicen que se importarán «con Dropi como proveedor».
+- La URL del catálogo conserva la ruta de `DROPI_API_BASE_URL` (p. ej. `/api`).
+- «Probar conexión» registra el estado `ERROR`, el último error y la auditoría también cuando falta la URL base o la clave de cifrado.
+- El saneado de datos en bruto elimina también las claves personales en español (correo, celular, teléfono, WhatsApp, dirección, cédula, documento, cliente, contacto…), sin distinguir mayúsculas ni tildes.
+
 ### Añadido (2026-10-25, «Lanzar embudo» automático con agentes)
 - «Lanzar embudo» abre por defecto el camino **«Crear con agentes de IA»**: eliges el tipo de embudo (o dejas que lo recomiende la IA) y el flujo prepara la oferta, espera a que una persona la apruebe y después diseña, redacta y revisa **cada página** del embudo. Todo queda en borrador; nada se publica ni se envía. El formulario manual sigue en la pestaña «Crear páginas para completar a mano».
 - El tipo elegido se guarda en el flujo y se conserva al reanudar. El recomendador (instrucciones v2) lo confirma y lo explica, y avisa si no es el recomendado para el tipo de producto. El diseñador (v5) diseña también las páginas de captación y de gracias.

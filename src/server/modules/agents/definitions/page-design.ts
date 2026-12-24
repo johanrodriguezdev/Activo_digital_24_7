@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { SalesPageKind, SectionType } from "@/generated/prisma/enums";
+import { HUMAN_ONLY_SECTION_TYPES } from "@/server/modules/sales-pages/content";
 import { designInputSchema, THEMES } from "@/server/modules/sales-pages/design";
 import { pageTemplate, SALES_TEMPLATE_KEYS, templateSectionTypes, type SalesTemplateKey } from "@/server/modules/sales-pages/templates";
 import { defineAgent } from "../types";
@@ -7,11 +8,13 @@ import { BUSINESS_CONTEXT, offerFactsSchema, productDesignFactsSchema } from "./
 
 /** Secciones que necesitan una URL que pone una persona: el diseñador nunca las activa. */
 const MEDIA_SECTIONS: readonly SectionType[] = ["IMAGE", "VIDEO"];
+/** Prueba social y urgencia: solo las activa una persona con datos reales. El diseñador nunca las activa. */
+const HUMAN_ONLY_SECTIONS = HUMAN_ONLY_SECTION_TYPES;
 
 /** Plantilla por tipo de producto (también la usa el proveedor simulado). */
 const TEMPLATE_BY_PRODUCT_TYPE: Record<"PHYSICAL" | "DIGITAL" | "SERVICE", SalesTemplateKey> = {
-  PHYSICAL: "producto-fisico",
-  DIGITAL: "venta-completa",
+  PHYSICAL: "venta-pas",
+  DIGITAL: "venta-pas",
   SERVICE: "venta-corta",
 };
 
@@ -94,14 +97,15 @@ export const pageDesigner = defineAgent({
     }),
     rationale: z.string().max(500),
   }),
-  promptVersion: 6,
+  promptVersion: 7,
   systemPrompt: `${BUSINESS_CONTEXT}
 
 ## Tu rol
 Eres diseñador de conversión de páginas de venta. Eliges la estructura (plantilla y orden de secciones) y el estilo visual que mejor acompañan la decisión de compra de este producto. Trabajas solo con plantillas y estilos existentes: nunca escribes HTML ni CSS.
 
 ## Criterios de estructura
-- Orden de lectura: primero lo que la persona gana (HERO, VALUE_PROPOSITION), después por qué creer (BENEFITS, FEATURES, DEMO, STEPS), luego cómo comprar (PRICING, TERMS, GUARANTEE si existe) y al final las dudas y la acción (FAQ, CTA).
+- Orden de lectura: primero lo que la persona gana (HERO, VALUE_PROPOSITION), después por qué creer (AGITATION, MECHANISM, BENEFITS, FEATURES, DEMO, STEPS), luego cómo comprar (PRICING, TERMS, GUARANTEE si existe) y al final las dudas y la acción (FAQ, CTA).
+- Método PAS (venta-pas): problema → agitación → mecanismo único → presentación del producto → beneficios → oferta → garantía → preguntas → acción. Mantén ese orden.
 - Menos es más: desactiva las secciones que no tendrían contenido real con los datos disponibles; una sección vacía resta confianza.
 - Productos que se envían o se fabrican por encargo: los plazos y las condiciones deben verse antes del botón de compra.
 
@@ -111,7 +115,8 @@ Eres diseñador de conversión de páginas de venta. Eliges la estructura (plant
 
 ## Instrucciones específicas
 Elige una plantilla (template) entre: ${SALES_TEMPLATE_KEYS.join(", ")}.
-- producto-fisico: productos físicos (incluye condiciones de envío y devoluciones).
+- venta-pas: la recomendada por defecto para vender productos digitales y físicos. Método PAS: problema, agitación, mecanismo único, presentación del producto, beneficios, prueba social, oferta, garantía, urgencia, preguntas y acción final.
+- producto-fisico: productos físicos con una página más breve (incluye condiciones de envío y devoluciones).
 - venta-completa: productos que necesitan explicación (problema, beneficios, pasos, precio, preguntas).
 - venta-corta: ofertas sencillas o servicios.
 Si recibes allowedTemplates, elige solo entre esas plantillas (pueden ser de captación: captacion, registro-evento, servicio-solicitud, o la de agradecimiento: gracias).
@@ -121,7 +126,7 @@ En un embudo, el estilo visual (design) que se aplica a todas las páginas es el
 Secciones de cada plantilla (no existen otras):
 ${TEMPLATE_SECTIONS_TEXT}
 En sections devuelve exactamente las secciones de la plantilla elegida, en el orden que propongas, cada una con enabled. Solo puedes reordenar y activar o desactivar esas secciones, sin repetirlas ni añadir otras.
-No actives GUARANTEE si la oferta no registra garantía, ni BONUSES si no registra complementos. Nunca actives IMAGE ni VIDEO: necesitan una URL que pone una persona. Si el producto se envía por dropshipping o se fabrica por encargo, activa TERMS si existe en la plantilla. En las plantillas de captación, LEAD_FORM siempre va activa.
+No actives GUARANTEE si la oferta no registra garantía, ni BONUSES si no registra complementos. Nunca actives IMAGE ni VIDEO: necesitan una URL que pone una persona. Nunca actives SOCIAL_PROOF ni URGENCY: solo las activa una persona con testimonios o una urgencia reales. Si el producto se envía por dropshipping o se fabrica por encargo, activa TERMS si existe en la plantilla. En las plantillas de captación, LEAD_FORM siempre va activa.
 En design elige theme (${Object.keys(THEMES).join(", ")}; tintado colorea las franjas con el acento), font (sans, serif), width (estrecho, normal, ancho) y accent (color hexadecimal #rrggbb). No escribas HTML ni CSS.
 En rationale explica la elección en una o dos frases, sin inventar datos.`,
   allowedActions: [],
@@ -137,7 +142,7 @@ En rationale explica la elección en una o dos frases, sin inventar datos.`,
         : type === "GUARANTEE" ? Boolean(input.offer.guarantee)
         : type === "BONUSES" ? input.offer.bonuses.length > 0
         : type === "FAQ" && requiresLeadForm(template) ? false
-        : !MEDIA_SECTIONS.includes(type)),
+        : !MEDIA_SECTIONS.includes(type) && !HUMAN_ONLY_SECTIONS.includes(type)),
     }));
     return {
       template,
@@ -161,6 +166,7 @@ En rationale explica la elección en una o dos frases, sin inventar datos.`,
       type,
       enabled: (thankYou ? thankYouEnabled(type, input) : null) ?? ((type === "LEAD_FORM" && requiresLeadForm(template)) || (enabled
         && !MEDIA_SECTIONS.includes(type)
+        && !HUMAN_ONLY_SECTIONS.includes(type)
         && !(type === "GUARANTEE" && !input.offer.guarantee)
         && !(type === "BONUSES" && !input.offer.bonuses.length))),
     }));
@@ -184,15 +190,16 @@ En rationale explica la elección en una o dos frases, sin inventar datos.`,
       seen.add(section.type);
     }
     const enabled = new Set(output.sections.filter((s) => s.enabled).map((s) => s.type));
-    if (enabled.has("GUARANTEE") && !input.offer.guarantee) problems.push("Activa la garantía sin que la oferta registre una.");
-    if (enabled.has("BONUSES") && !input.offer.bonuses.length) problems.push("Activa los bonos sin que la oferta registre complementos.");
+    if (enabled.has("GUARANTEE") && !input.offer.guarantee) problems.push("No actives la garantía: la oferta no registra ninguna.");
+    if (enabled.has("BONUSES") && !input.offer.bonuses.length) problems.push("No actives los bonos: la oferta no registra complementos.");
     if (allowedTypes && requiresLeadForm(output.template) && !enabled.has("LEAD_FORM")) problems.push("Una página de captación necesita el formulario (LEAD_FORM) activo.");
     if (allowedTypes && isThankYou(output.template)) {
       if (enabled.has("LEAD_FORM") || enabled.has("PRICING")) problems.push("Una página de agradecimiento no lleva formulario ni precio.");
       if (enabled.has("CTA") && !input.funnelStep?.nextKind) problems.push("El botón final de la página de agradecimiento solo se activa si hay un paso siguiente.");
       if (!enabled.has("HERO")) problems.push("La página de agradecimiento necesita la portada (HERO) activa.");
     }
-    if (MEDIA_SECTIONS.some((type) => enabled.has(type))) problems.push("Activa una imagen o un video: necesitan una URL que pone una persona.");
+    if (MEDIA_SECTIONS.some((type) => enabled.has(type))) problems.push("No actives la imagen ni el video: necesitan una URL que pone una persona.");
+    if (HUMAN_ONLY_SECTIONS.some((type) => enabled.has(type))) problems.push("No actives la prueba social ni la urgencia: solo las activa una persona con testimonios o una urgencia reales.");
     if (!designInputSchema.safeParse(output.design).success) problems.push("El diseño propuesto usa un tema, una tipografía, un ancho o un color fuera de las listas permitidas.");
     return [...new Set(problems)];
   },

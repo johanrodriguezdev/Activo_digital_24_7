@@ -41,11 +41,12 @@
 |---|---|---|
 | 1 | Resumir, redactar borradores, clasificar, calcular | Automático, dentro de los límites de coste y permisos. |
 | 2 | Actualizar registros, cambiar tarifas o configuración, publicar contenido aprobado | Requiere permiso, validación y registro de auditoría. |
-| 3 | Gastar en anuncios, cambiar precios publicados, reembolsos, condiciones comerciales | Requiere aprobación explícita (`Approval`) de OWNER o ADMIN. Los agentes nunca aprueban. |
+| 3 | Gastar en anuncios, cambiar precios publicados, reembolsos, condiciones comerciales | Requiere aprobación explícita (`Approval`) de OWNER o ADMIN, salvo en modo dueño único (ver abajo). Los agentes nunca aprueban. |
 
 - **Publicidad**: el presupuesto de campaña es solo informativo. La aplicación no tiene ninguna integración que gaste dinero.
 - **Contenido simulado**: las variantes de campaña con texto simulado no se pueden aprobar, y las páginas con secciones simuladas no se pueden publicar, hasta que una persona las edite.
 - **Publicación**: si la organización lo exige (`requireApprovalToPublish`), publicar requiere una aprobación previa.
+- **Modo dueño único (regla `sole-owner:v1`)**: con exactamente 1 miembro, cuyo rol puede aprobar (OWNER o ADMIN), y el ajuste `soleOwnerMode` activo, `requestApproval` resuelve la solicitud como APROBADA en la misma transacción, en nombre del dueño (`actorType` SYSTEM, `actorUserId` = dueño, sin `agentRunId`). Se audita `approval.approve` con `metadata.autoApproved = true`, la regla, el interruptor y el `riskLevel`; si la regla deja algo pendiente (con el modo activado), se audita `approval.auto_skipped` con el motivo. Interruptores: ofertas y borradores (activado por defecto), publicar páginas, enviar mensajes (solo con consentimiento registrado) y gastar (solo en COP, con `Decimal`, hasta el tope mensual; sin tope no hay gasto automático). Reembolsos (`refund.issue`) y condiciones (`terms.change`) nunca se aprueban solos. La organización se bloquea (`FOR UPDATE`) antes de evaluar, para que un alta de miembro o dos gastos simultáneos no se salten la regla. Con 2 o más miembros, decide una persona. La regla es código determinista: ningún agente ni salida de un modelo puede activarla. Solo una persona con `settings:manage` cambia el modo (`organization.soleOwner.update`, riesgo 3).
 
 ## 4. Entradas y salidas
 - Todas las entradas se validan con Zod en el servidor, también en los servicios y no solo en el formulario.
@@ -117,6 +118,11 @@ Se definen en `next.config.ts` para todas las rutas:
   - nunca se envían al navegador ni a los modelos.
 - Administración → Integraciones indica si cada variable está definida, nunca su valor. Hay una prueba que lo comprueba.
 - Los registros (`AgentRun`, `AuditLog`, `Job`) no guardan cabeceras ni claves.
+- **Secretos por organización (Dropi, 2026-11-08).** Excepción deliberada a «los secretos van en variables de entorno»: el token de integración de Dropi de cada organización se guarda en `CatalogConnection.encryptedToken`, cifrado con AES-256-GCM (`src/server/crypto/secrets.ts`, IV aleatorio de 12 bytes, etiqueta de 16, AAD fijo y prefijo de versión `v1:`). La clave maestra es `APP_ENCRYPTION_KEY` (32 bytes en base64 o hexadecimal); solo se comprueba su longitud, nunca se imprime ni se incluye en errores.
+  - El token solo existe en claro en memoria durante una petición. La interfaz solo muestra sus 4 últimos caracteres; no aparece en la auditoría, en `lastError` (mensajes de una lista cerrada), en los resultados de las tareas ni en las respuestas de las Server Actions (`connectDropiAction` usa `runAction(null, …)` para no devolver los valores enviados).
+  - Si se pierde o se cambia `APP_ENCRYPTION_KEY`, los tokens guardados no se pueden descifrar: hay que volver a conectar Dropi. Sin la clave, la pantalla de ajustes lo indica y desactiva la conexión.
+  - Desconectar borra la fila (un borrado lógico conservaría el secreto).
+  - La URL base de Dropi sale solo de `DROPI_API_BASE_URL` (https y host `dropi.co` o `*.dropi.co`), las peticiones son GET con `redirect: "error"` y tiempo límite, y los datos en bruto (`CatalogCandidate.raw`) se sanean (`catalog/redact.ts`) para quitar datos personales o de contacto antes de guardarse.
 
 ## 6. Agentes de IA
 - No ejecutan código, no acceden libremente a la red ni a secretos, y no llaman a herramientas.
@@ -126,11 +132,17 @@ Se definen en `next.config.ts` para todas las rutas:
 - El contenido externo (fuentes, mensajes de prospectos) se pasa delimitado y marcado como datos no confiables.
   - Las reglas de seguridad se añaden siempre en el ejecutor y no se pueden editar desde las instrucciones versionadas.
 - Reglas de negocio sobre las salidas: se rechazan los testimonios, resultados, descuentos, certificaciones o garantías inventados.
+  - El anuncio gancho y la secuencia de seguimiento rechazan además enlaces, urgencia («solo hoy», «últimas unidades»), recompensas no registradas, plazos en días que el producto no registra y corchetes que no sean marcadores (`agents/honesty.ts`).
+  - **Ofertas complementarias** (order bump, upsell y downsell, 2026-11-09): el agente `offer-complements` solo propone. Su precio es una propuesta (`priceProposed`) y nunca llega a una página, al texto copiable ni a las reglas de publicación: solo `approvedPrice`, que fija la decisión de `offer.approve` (riesgo 3; persona o regla `sole-owner:v1` con el interruptor de ofertas, sin importe de gasto). El agente no tiene campos de enlace, garantía, bono ni descuento; no llama a `requestApproval` ni escribe `approvedPrice` ni `checkoutUrl`. El enlace de pago (solo `https://`) lo escribe una persona. El `check` rechaza descuentos, bonos, garantías, urgencia, testimonios, enlaces, importes fuera de `proposedPrice`, cuotas no registradas, la segunda unidad con descuento y textos en imágenes. El rechazo «No, gracias» lo fija el código y la publicación bloquea textos que culpen o avergüencen. Editar el precio o los textos de una oferta pendiente o aprobada la devuelve a borrador y cancela su solicitud.
 - La cola solo ejecuta tipos de trabajo registrados en `jobs/registry.ts`, cada uno con su esquema. No hay ejecución de código arbitrario.
 
 ## 7. Datos personales
 - Se registra el origen del contacto y sus consentimientos: finalidad, canal, fecha y quién lo anotó.
 - No hay extracción masiva de datos, ni envíos: hoy la aplicación no envía mensajes.
+- **Anuncio gancho y secuencia de seguimiento (2026-11-09).** Son borradores para copiar: la aplicación no publica el anuncio (`Campaign.adKit`) ni envía los 5 mensajes de `FollowUpSequence`, y ninguna pantalla lista ni selecciona contactos. Ningún código crea solicitudes `followup.send` ni `ads.spend` para ellos. Si algún día se envían, el envío:
+  - irá solo a contactos con un `Consent` concedido y no revocado del propósito del canal: `MARKETING_WHATSAPP` o `MARKETING_EMAIL` para reseña, recompra y referidos, y `SALES_CONTACT` para los mensajes del pedido (confirmación, envío y entrega);
+  - se registrará como acción `followup.send`, de riesgo 3, con aprobación humana;
+  - en el modo dueño único, pasará por el interruptor «enviar» (`soleOwnerAutoSend`), que ya exige `consentRecorded === true`.
 - Los contactos duplicados se pueden fusionar.
 - **Pendiente**: borrar un contacto a petición del titular (derecho de supresión). Hoy no hay una acción para hacerlo.
 - **Conservación actual**: la limpieza diaria del worker solo borra:

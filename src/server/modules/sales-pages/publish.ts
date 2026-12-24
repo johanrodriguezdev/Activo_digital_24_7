@@ -9,6 +9,7 @@ import { requestPublish } from "./service";
  * organización exige aprobación, se crea la solicitud y la aprueba a su nombre en el mismo paso
  * (queda en Aprobaciones y en la auditoría). Quien no puede aprobar solo deja la solicitud pendiente.
  * Las reglas de publicación (oferta aprobada, sin texto simulado…) se comprueban igual en ambos casos.
+ * Si la regla del dueño único ya la aprobó dentro de `requestPublish`, llega publicada y sale aquí.
  */
 export async function publishSalesPage(ctx: TenantContext, pageId: string) {
   const result = await requestPublish(ctx, pageId);

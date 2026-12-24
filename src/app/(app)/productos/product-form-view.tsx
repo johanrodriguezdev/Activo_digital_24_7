@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { Box, Boxes, Download, FileText, Flag, Handshake, ListChecks, Truck, Wallet, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ActionForm, RadioCardsField, SelectField, SubmitButton, TextAreaField, TextField } from "@/components/form";
+import { ActionForm, CheckboxField, RadioCardsField, SelectField, SubmitButton, TextAreaField, TextField } from "@/components/form";
 import { ICON_STROKE, LinkButton } from "@/components/ui";
 import type { ActionState } from "@/lib/action-state";
 import { formatMoney, formatPercent } from "@/lib/format";
@@ -22,7 +22,7 @@ export interface ProductFormValues {
   price: string; unitCost: string; shippingCost: string; otherUnitCosts: string;
   paymentFeePct: string | null; adCostPerSale: string | null;
   sourcing: string | null; supplierId: string | null; supplierSku: string | null;
-  leadTimeMinDays: number | null; leadTimeMaxDays: number | null; shipsFromCountry: string | null;
+  leadTimeMinDays: number | null; leadTimeMaxDays: number | null; shipsFromCountry: string | null; cashOnDelivery: boolean;
   availability: string; stockQuantity: number | null; lowStockThreshold: number | null;
   version: string | null; licenseTerms: string | null; features: string; benefits: string;
 }
@@ -202,6 +202,19 @@ export function ProductFormView({ action, product, suppliers, defaultCurrency, s
                     hint="Código de 2 letras (ISO 3166), por ejemplo CN o CO."
                   />
                 </FieldGroup>
+                {/* Oculto sin desmontar fuera de Físico (como shippingCost): el servicio guarda false en otros tipos. */}
+                <div className={type === "PHYSICAL" ? undefined : "hidden"}>
+                  <FieldGroup label="Cobro">
+                    <div className="py-2.5 sm:col-span-2 sm:py-0">
+                      <CheckboxField
+                        name="cashOnDelivery"
+                        label="Pago contra entrega"
+                        defaultChecked={product?.cashOnDelivery ?? false}
+                        hint="Marca esta casilla si cobras al entregar. La secuencia de seguimiento empezará con una confirmación del pedido por WhatsApp."
+                      />
+                    </div>
+                  </FieldGroup>
+                </div>
               </ProductSection>
 
               <ProductSection id="inventario" icon={Boxes} title="Inventario" description="El aviso de stock bajo solo aparece si indicas un umbral." hidden={type !== "PHYSICAL"}>

@@ -15,7 +15,8 @@ import type { TenantContext } from "@/server/permissions";
 import { addMember, createTestTenant } from "./helpers";
 
 async function setup() {
-  const owner = await createTestTenant();
+  // Aprobación manual: el modo dueño único se prueba en sole-owner-mode.test.ts
+  const owner = await createTestTenant("OWNER", { soleOwnerMode: false });
   const product = await createProduct(owner, {
     name: "Curso de café", type: "DIGITAL", currency: "COP", price: "200000", unitCost: "20000",
     features: "10 lecciones en video", benefits: "Preparar café de especialidad en casa",

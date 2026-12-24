@@ -2,6 +2,7 @@ import { z } from "zod";
 import { SectionType } from "@/generated/prisma/enums";
 import { mismatchedAmounts } from "@/server/modules/sales-pages/content";
 import { findUnsupportedClaims } from "../guards";
+import { findSensitiveClaims } from "../sensitive-claims";
 import { defineAgent } from "../types";
 import { allowedClaims, BUSINESS_CONTEXT, offerFactsSchema, productFactsSchema, type OfferFacts } from "./shared";
 
@@ -21,8 +22,8 @@ function sectionTexts(section: ReviewSection): string[] {
 }
 
 /**
- * Avisos deterministas (sin modelo): afirmaciones sin registro en la oferta e importes distintos del
- * precio aprobado. Los usa el proveedor simulado y el servicio del flujo los añade siempre a la salida
+ * Avisos deterministas (sin modelo): afirmaciones sin registro en la oferta, importes distintos del
+ * precio aprobado y afirmaciones sensibles de salud o finanzas (no bloquean la publicación). Los usa el proveedor simulado y el servicio del flujo los añade siempre a la salida
  * del modelo, para que el revisor real nunca dé menos cobertura que la regla actual.
  */
 export function deterministicReviewWarnings(sections: ReviewSection[], offer: OfferFacts): ReviewWarning[] {
@@ -32,6 +33,11 @@ export function deterministicReviewWarnings(sections: ReviewSection[], offer: Of
     for (const text of sectionTexts(section)) {
       // El fragmento es el texto (título, párrafo o elemento) donde aparece la afirmación.
       for (const reason of findUnsupportedClaims([text], allowedClaims(offer))) {
+        if (seen.has(reason)) continue;
+        seen.add(reason);
+        warnings.push({ sectionType: section.type, excerpt: text.slice(0, 120), reason: reason.slice(0, 160) });
+      }
+      for (const reason of findSensitiveClaims([text])) {
         if (seen.has(reason)) continue;
         seen.add(reason);
         warnings.push({ sectionType: section.type, excerpt: text.slice(0, 120), reason: reason.slice(0, 160) });
@@ -62,7 +68,7 @@ export const claimsReviewer = defineAgent({
       reason: z.string().max(160),
     })).max(60),
   }),
-  promptVersion: 2,
+  promptVersion: 3,
   systemPrompt: `${BUSINESS_CONTEXT}
 
 ## Tu rol
@@ -78,6 +84,12 @@ Señala cada fragmento que no esté respaldado por los datos del producto (produ
 6. Superlativos absolutos que no se pueden demostrar: «el mejor», «el único», «número 1», «el más rápido».
 7. Afirmaciones sensibles de salud, finanzas o legales que exigen respaldo profesional.
 8. Datos operativos (plazos de entrega, envío, formato) que contradicen los registrados.
+
+## Secciones del método PAS
+- AGITATION (agitación): señala cifras, porcentajes o datos de mercado que no estén en los datos.
+- MECHANISM (mecanismo único): señala estudios, avales, expertos o «científicamente probado» que no estén registrados.
+- SOCIAL_PROOF (prueba social): solo vale si es real; señala testimonios, nombres o valoraciones que parezcan inventados. Los marcadores entre corchetes («[Cita real de un cliente…]») no se señalan: son huecos para que una persona los complete.
+- URGENCY (urgencia): solo si la condición (fecha de cierre, cupos, stock o bono limitado) está registrada; señala cualquier otra.
 
 ## Cómo informar
 - Para cada aviso devuelve:

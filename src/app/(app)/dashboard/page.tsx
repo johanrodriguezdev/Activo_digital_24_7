@@ -57,7 +57,7 @@ export default async function DashboardPage() {
   return (
     <div className="flex flex-col gap-5">
       <header className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
-        <h1 className="text-2xl/8 font-light tracking-[-0.02em] text-slate-900">
+        <h1 className="text-[1.625rem]/8 font-semibold tracking-[-0.025em] text-slate-900 sm:text-[1.75rem]/9">
           {overview.greeting}{overview.firstName ? `, ${overview.firstName}` : ""}
         </h1>
         <p className="text-[13px]/5 text-slate-500">
@@ -69,7 +69,7 @@ export default async function DashboardPage() {
       <RouteStrip steps={steps} canAct={canWrite || nextStep?.key === "privacy"} />
 
       <section aria-labelledby="atencion" className="flex flex-col gap-2.5">
-        <h2 id="atencion" className="text-[15px]/6 font-medium tracking-[-0.01em] text-slate-900">Qué requiere tu atención</h2>
+        <h2 id="atencion" className="text-[15px]/6 font-semibold tracking-[-0.01em] text-slate-900">Qué requiere tu atención</h2>
         <CounterRow counters={counters} />
       </section>
 
@@ -85,7 +85,7 @@ export default async function DashboardPage() {
                 {QUICK_ACTIONS.map((a) => (
                   <li key={a.href}>
                     <Link href={a.href} className="group flex items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-slate-50">
-                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-brand-50 text-brand-700">
+                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-slate-100 text-slate-600">
                         <a.icon className="h-4 w-4" strokeWidth={ICON_STROKE} aria-hidden />
                       </span>
                       <span className="min-w-0 flex-1 text-sm text-slate-900">{a.label}</span>

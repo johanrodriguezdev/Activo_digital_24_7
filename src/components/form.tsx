@@ -25,10 +25,13 @@ export function ActionForm({
   className,
   confirmMessage,
   confirmLabel = "Confirmar",
+  id,
 }: {
   action: ServerAction;
   children: ReactNode;
   className?: string;
+  /** Id del formulario: permite enviarlo con un botón de fuera (`<button form={id}>`), p. ej. desde una fila de tabla. */
+  id?: string;
   /**
    * Pide confirmación antes de enviar (operaciones sensibles). Un botón con `data-confirm` usa su propio
    * mensaje; en él, «{n}» se sustituye por el número de casillas `ids` marcadas. Si solo hay una marcada y
@@ -66,6 +69,7 @@ export function ActionForm({
     <FormContext value={{ state }}>
       <form
         ref={formRef}
+        id={id}
         action={formAction}
         className={className}
         noValidate
@@ -94,7 +98,7 @@ export function ActionForm({
         <dialog
           ref={dialogRef}
           aria-labelledby={confirmId}
-          className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-slate-900/40 backdrop:backdrop-blur-[2px] open:animate-[dialog-in_150ms_ease-out]"
+          className="m-auto w-[min(28rem,calc(100vw-2rem))] rounded-2xl border border-slate-200 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-black/50 backdrop:backdrop-blur-[2px] open:animate-[dialog-in_150ms_ease-out]"
         >
           <div className="flex gap-3 p-5">
             <span aria-hidden className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700">

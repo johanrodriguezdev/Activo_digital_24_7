@@ -82,9 +82,10 @@ export async function generateCopyAction(pageId: string, _prev: ActionState, for
     const result = await generateWithCopywriter(tenant, pageId, { tone: typeof tone === "string" && tone.trim() ? tone.trim().slice(0, 200) : null });
     if (result.status !== "SUCCEEDED") throw new PolicyError(`El copywriter no pudo completar la redacción: ${result.error ?? "error desconocido"}.`);
     revalidatePath(`/paginas/${pageId}`);
-    return result.simulated
+    const urgency = result.urgencyDisabled ? " La urgencia se desactivó: actívala solo si tienes una urgencia real." : "";
+    return (result.simulated
       ? "Texto generado con el proveedor simulado (no publicable): revísalo y reescríbelo, o configura un proveedor real."
-      : "Texto generado. Revísalo antes de solicitar la publicación.";
+      : "Texto generado. Revísalo antes de solicitar la publicación.") + urgency;
   });
 }
 

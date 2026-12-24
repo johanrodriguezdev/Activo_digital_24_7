@@ -16,9 +16,7 @@ import {
   TriangleAlert,
   X,
 } from "lucide-react";
-import { createElement } from "react";
 import type { ComponentProps, ReactNode } from "react";
-import { NAVIGATION } from "@/components/shell/nav";
 
 export { clsx as cx };
 
@@ -58,7 +56,6 @@ export function PageHeader({
   title,
   description,
   actions,
-  icon: Icon,
   back,
   meta,
   tabs,
@@ -67,7 +64,7 @@ export function PageHeader({
   title: string;
   description?: ReactNode;
   actions?: ReactNode;
-  /** Icono de la sección (el mismo del menú lateral). */
+  /** Icono de la sección. Ya no se pinta: el título lleva el peso solo (se acepta por compatibilidad). */
   icon?: LucideIcon;
   /** Enlace de vuelta al listado, sobre el título. */
   back?: { href: string; label: string };
@@ -75,13 +72,11 @@ export function PageHeader({
   meta?: ReactNode;
   /** Navegación de pestañas a todo el ancho, al pie de la cabecera (normalmente <TabNav />). */
   tabs?: ReactNode;
-  /** Imagen (p. ej. la principal del producto) en lugar del icono de sección. */
+  /** Imagen (p. ej. la principal del producto) a la izquierda del título. */
   media?: ReactNode;
 }) {
-  // Fichas y altas heredan el icono de su sección (el del menú lateral) a partir del enlace de vuelta.
-  const HeaderIcon = Icon ?? (back ? sectionIcon(back.href) : undefined);
   return (
-    <div className="mb-6">
+    <div className="mb-7">
       {/* «Volver»: py-2 amplía el objetivo táctil; -mt-2 lo compensa (8 px + mb-1 = 12 px bajo el enlace). */}
       {back ? (
         <Link
@@ -92,20 +87,13 @@ export function PageHeader({
           {back.label}
         </Link>
       ) : null}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="flex min-w-0 items-start gap-3 sm:gap-4">
-          {media ? (
-            media
-          ) : HeaderIcon ? (
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-linear-135 from-brand-50 to-acento-100 text-brand-600 ring-1 ring-brand-100 sm:h-11 sm:w-11 sm:rounded-xl">
-              {createElement(HeaderIcon, { className: "h-4.5 w-4.5 sm:h-5 sm:w-5", strokeWidth: ICON_STROKE, "aria-hidden": true })}
-            </span>
-          ) : null}
-          {/* Con icono, el título se centra ópticamente con el icono de 44 px; con imagen (56 px), algo menos. */}
-          <div className={clsx("min-w-0", media ? "sm:pt-1" : HeaderIcon && "sm:pt-1.5")}>
-            <h1 className="text-[1.75rem]/9 font-light tracking-[-0.02em] text-balance text-slate-900 sm:text-[2rem]/10">{title}</h1>
+          {media}
+          <div className={clsx("min-w-0", media && "sm:pt-1")}>
+            <h1 className="text-[1.625rem]/8 font-semibold tracking-[-0.025em] text-balance text-slate-900 sm:text-[1.75rem]/9">{title}</h1>
             {meta ? <div className="mt-2 flex flex-wrap items-center gap-2 text-[13px]/5 text-slate-500">{meta}</div> : null}
-            {description ? <p className="mt-1.5 max-w-3xl text-sm/6 text-pretty text-slate-600">{description}</p> : null}
+            {description ? <p className="mt-1.5 max-w-2xl text-sm/6 text-pretty text-slate-600">{description}</p> : null}
           </div>
         </div>
         {actions ? <div className="flex flex-wrap items-center gap-2 sm:shrink-0 [&>*]:whitespace-nowrap">{actions}</div> : null}
@@ -113,12 +101,6 @@ export function PageHeader({
       {tabs ? <div className="mt-5">{tabs}</div> : null}
     </div>
   );
-}
-
-/** Icono del menú lateral para una ruta de listado (p. ej. «/ofertas»). */
-function sectionIcon(href: string): LucideIcon | undefined {
-  for (const group of NAVIGATION) for (const item of group.items) if (item.href === href) return item.icon;
-  return undefined;
 }
 
 /**
@@ -257,13 +239,13 @@ export function Card({
     <section className={clsx("surface", stretch ? "h-full" : "h-fit", className)}>
       {title || actions || Icon || description ? (
         <header className="flex flex-wrap items-center gap-x-3 gap-y-3 px-5 pt-4.5">
-          {Icon ? (
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600 ring-1 ring-brand-100 ring-inset">
-              <Icon className="h-4 w-4" strokeWidth={ICON_STROKE} aria-hidden />
-            </span>
-          ) : null}
           <div className="min-w-0 flex-1 basis-56">
-            {title ? <h2 className="text-[15px]/6 font-medium tracking-[-0.01em] text-slate-900">{title}</h2> : null}
+            {title ? (
+              <h2 className="flex items-center gap-2 text-[15px]/6 font-semibold tracking-[-0.01em] text-slate-900">
+                {Icon ? <Icon className="h-4 w-4 shrink-0 text-slate-400" strokeWidth={ICON_STROKE} aria-hidden /> : null}
+                {title}
+              </h2>
+            ) : null}
             {description ? <p className="mt-0.5 text-[13px]/5 text-pretty text-slate-500">{description}</p> : null}
           </div>
           {actions ? <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
@@ -342,16 +324,15 @@ export function EmptyState({
   bare?: boolean;
 }) {
   return (
-    <div className={clsx("relative overflow-hidden text-center", bare ? "px-4 py-8" : "surface px-6 py-14")}>
-      {bare ? null : <div className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-[radial-gradient(60%_100%_at_50%_0%,var(--color-brand-100),transparent)] opacity-80" aria-hidden />}
+    <div className={clsx("text-center", bare ? "px-4 py-8" : "rounded-card border border-dashed border-slate-300 bg-white/50 px-6 py-14")}>
       {Icon ? (
-        <span className="relative mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-linear-135 from-brand-50 to-acento-100 text-brand-600 shadow-xs ring-1 ring-brand-100">
-          <Icon className="h-5.5 w-5.5" strokeWidth={ICON_STROKE} aria-hidden />
+        <span className="mx-auto mb-4 flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 text-slate-500">
+          <Icon className="h-5 w-5" strokeWidth={ICON_STROKE} aria-hidden />
         </span>
       ) : null}
-      <p className="relative text-lg/7 font-normal tracking-[-0.01em] text-slate-900">{title}</p>
-      {description ? <p className="relative mx-auto mt-1 max-w-xl text-sm text-slate-600">{description}</p> : null}
-      {action ? <div className="relative mt-5 flex flex-wrap justify-center gap-2">{action}</div> : null}
+      <p className="text-base/6 font-semibold tracking-[-0.01em] text-slate-900">{title}</p>
+      {description ? <p className="mx-auto mt-1 max-w-md text-sm/6 text-pretty text-slate-600">{description}</p> : null}
+      {action ? <div className="mt-5 flex flex-wrap justify-center gap-2">{action}</div> : null}
     </div>
   );
 }
@@ -504,7 +485,7 @@ export function Stat({
           {label}
         </p>
       </div>
-      <p className="mt-2 text-[1.75rem]/8 font-light tracking-[-0.02em] text-slate-900 tabular-nums [overflow-wrap:anywhere]">{value}</p>
+      <p className="mt-2 text-[1.625rem]/8 font-semibold tracking-[-0.025em] text-slate-900 tabular-nums [overflow-wrap:anywhere]">{value}</p>
       {hint ? <p className="mt-1 text-xs/5 text-slate-500">{hint}</p> : null}
     </div>
   );
@@ -543,7 +524,7 @@ export function RouteSteps({ label, steps }: {
             <span
               className={clsx(
                 "flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[13px] font-semibold tabular-nums",
-                step.done ? "bg-brand-600 text-white shadow-[0_1px_3px_rgb(46_43_140/0.3)]" : step.current ? "bg-white text-acento-600 ring-2 ring-acento-500" : "bg-white text-brand-700 ring-1 ring-brand-200",
+                step.done ? "bg-brand-600 text-on-accent" : step.current ? "bg-white text-acento-600 ring-2 ring-acento-500" : "bg-white text-brand-700 ring-1 ring-brand-200",
               )}
             >
               {step.done ? <Check aria-hidden className="h-4 w-4" strokeWidth={2.25} /> : i + 1}

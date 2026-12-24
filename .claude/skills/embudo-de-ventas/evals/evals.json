@@ -1,0 +1,19 @@
+{
+  "skill_name": "embudo-de-ventas",
+  "evals": [
+    {
+      "id": 0,
+      "name": "curso-finanzas-digital",
+      "prompt": "Quiero vender mi curso online \"Finanzas en Orden\" (producto digital). Es para profesionales jóvenes de 25 a 38 años en Latinoamérica que ganan un sueldo decente pero llegan a fin de mes sin dinero, tienen deudas de tarjeta y sienten culpa y ansiedad cada vez que revisan su cuenta; desean tener ahorros, salir de deudas y dejar de pelear con su pareja por plata. Precio: 47 USD. Resultado: en 30 días tienen un presupuesto que sí cumplen y un plan claro para salir de deudas. Mecanismo: el \"Sistema de 4 Cuentas\" — automatizan la distribución del sueldo el mismo día de pago en 4 cuentas (gastos fijos, gasto libre, deudas y ahorro), así no dependen de fuerza de voluntad ni de anotar cada gasto en una app como en los métodos tradicionales. Pruebas: 3 testimonios reales de alumnos de la versión beta (con permiso para usar nombre y foto) y garantía de 7 días de devolución sin preguntas. Colores de marca: verde esmeralda #059669 y blanco. Hazme el embudo completo.",
+      "expected_output": "Documento Markdown con brief PAS, las 6 etapas (con lead magnet o clase gratuita en la etapa 2), página de ventas de 12 secciones, order bump, upsell y downsell, 5 mensajes de seguimiento, prompts de imagen en inglés sin texto y tabla de métricas orientativas. No inventa testimonios ni cifras; usa el precio de 47 USD y la garantía de 7 días.",
+      "files": []
+    },
+    {
+      "id": 1,
+      "name": "masajeador-cervical-fisico",
+      "prompt": "quiero vender un masajeador cervical eléctrico (producto físico) en Colombia. Tiene calor a 42°C, 4 modos de pulsos TENS, 15 niveles de intensidad, recargable por USB, se apaga solo a los 15 min. Público: oficinistas y gente que trabaja en computador o mira mucho el celular, 28 a 55 años, con dolor y tensión en el cuello y los hombros que no los deja concentrarse ni dormir bien; quieren alivio en casa sin pagar sesiones de masaje caras. Precio 189.900 COP, pago contra entrega, envío gratis a toda Colombia en 2 a 5 días hábiles. Lo que lo diferencia es que combina calor + pulsos TENS en forma de U que se adapta al cuello, así llega a la zona que las almohadas y las pistolas de masaje no alcanzan. Todavía no tengo testimonios porque recién empiezo, solo garantía de 30 días si no te gusta te devolvemos el dinero. No tengo colores definidos. Necesito el embudo completo con todo.",
+      "expected_output": "Documento Markdown con brief PAS, las 6 etapas (advertorial o video de demostración en la etapa 2), página de 12 secciones con pago contra entrega destacado, order bump de accesorio o segunda unidad, upsell y downsell, 5 mensajes de WhatsApp, prompts de imagen en inglés sin texto, recomendación de fotos reales y tabla de métricas. Usa marcadores para testimonios (no los inventa), no hace afirmaciones médicas de curación y propone una paleta por su cuenta.",
+      "files": []
+    }
+  ]
+}

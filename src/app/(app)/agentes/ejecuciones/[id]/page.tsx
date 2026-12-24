@@ -3,6 +3,7 @@ import Link from "next/link";
 import { CostValue, RunStatusBadge } from "@/components/agent-run";
 import { Card, DescriptionList, Notice, PageHeader, SimulatedBadge, Table, Td, Th } from "@/components/ui";
 import { formatDateTime, formatNumber } from "@/lib/format";
+import { copyBriefSchema } from "@/server/modules/agents/definitions/offers";
 import { listAgentSummaries } from "@/server/modules/agents/registry";
 import { getRun } from "@/server/modules/agents/service";
 import { orNotFound } from "@/server/pages";
@@ -15,6 +16,10 @@ export default async function AgentRunPage({ params }: { params: Promise<{ id: s
   const tenant = await requireTenant();
   const run = await orNotFound(getRun(tenant, id));
   const names = new Map(listAgentSummaries().map((a) => [a.key as string, a.name]));
+  // Brief PAS del copywriter (v8): legible para quien edita la página. Si no valida, queda solo el JSON.
+  const briefParsed = run.agentKey === "copywriter" && run.output && typeof run.output === "object" ? copyBriefSchema.safeParse((run.output as { brief?: unknown }).brief) : null;
+  const brief = briefParsed?.success ? briefParsed.data : null;
+  const orDash = (text: string) => text.trim() || "—";
 
   return (
     <>
@@ -29,6 +34,20 @@ export default async function AgentRunPage({ params }: { params: Promise<{ id: s
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
         <div className="flex flex-col gap-6 xl:col-span-2">
+          {brief ? (
+            <Card title="Brief PAS" description="Ángulo con el que el copywriter redactó la página: problema, agitación y solución con mecanismo único.">
+              <DescriptionList
+                columns={1}
+                items={[
+                  { term: "Avatar", value: orDash(brief.avatar) },
+                  { term: "Problema", value: orDash(brief.problem) },
+                  { term: "Agitación", value: orDash(brief.agitation) },
+                  { term: "Mecanismo", value: <><span className="block font-semibold">{orDash(brief.mechanism.name)}</span>{orDash(brief.mechanism.why)}</> },
+                  { term: "Gran promesa", value: orDash(brief.bigPromise) },
+                ]}
+              />
+            </Card>
+          ) : null}
           <Card title="Salida">
             {run.output === null ? <p className="text-sm text-slate-600">Sin salida.</p> : <pre className="max-h-[32rem] overflow-auto whitespace-pre-wrap rounded-md bg-slate-50 p-3 text-xs">{JSON.stringify(run.output, null, 2)}</pre>}
           </Card>

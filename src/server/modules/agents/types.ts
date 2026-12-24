@@ -4,6 +4,7 @@ export type AgentKey =
   | "market-researcher"
   | "opportunity-analyst"
   | "offer-strategist"
+  | "offer-complements"
   | "copywriter"
   | "page-designer"
   | "claims-reviewer"
@@ -12,7 +13,9 @@ export type AgentKey =
   | "lead-qualifier"
   | "sales-assistant"
   | "followup-assistant"
+  | "followup-sequence"
   | "results-analyst"
+  | "product-scout"
   | "task-coordinator";
 
 /**

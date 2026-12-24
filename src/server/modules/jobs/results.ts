@@ -74,11 +74,60 @@ function describeQualify(result: Record<string, unknown>): DescribedJobResult {
   return { counts, lines, simulated: num(result.simulated) };
 }
 
+function describeCatalogSync(result: Record<string, unknown>): DescribedJobResult {
+  const counts = ([["Traídos", result.fetched], ["Nuevos", result.created], ["Actualizados", result.updated], ["Inválidos (omitidos)", result.skippedInvalid]] as const)
+    .flatMap(([text, value]) => (num(value) === null ? [] : [{ label: text, value: num(value)! }]));
+  const lines: ResultLine[] = result.source === "simulado" ? [{ text: "Catálogo simulado: los candidatos son datos de prueba (TEST).", tone: "yellow" }] : [];
+  return { counts, lines, simulated: null };
+}
+
+/** Motivos de exclusión de la importación automática, en español. */
+export const AUTO_IMPORT_SKIP_LABELS: Record<string, string> = {
+  NO_GANADOR: "no es Ganador",
+  BAJO_UMBRAL: "puntuación bajo el mínimo",
+  MARGEN_DESCONOCIDO: "margen desconocido",
+  MARGEN_NO_POSITIVO: "margen no positivo",
+  RIESGO_ALTO: "tiene un riesgo alto",
+  RIESGOS_ILEGIBLES: "riesgos ilegibles",
+  ANALISIS_SIMULADO: "análisis con IA simulada de un candidato real",
+  ESTADO: "ya no estaba analizado",
+  TOPE: "superaba el máximo por ejecución",
+  ERROR: "error al importar",
+};
+
+function describeScout(result: Record<string, unknown>): DescribedJobResult {
+  const counts: DescribedJobResult["counts"] = ([["Analizados", result.analyzed], ["Fallidos", result.failed], ["Con IA simulada", result.simulated]] as const)
+    .flatMap(([text, value]) => (num(value) === null ? [] : [{ label: text, value: num(value)! }]));
+  const lines: ResultLine[] = [];
+  if (result.stoppedByBudget === true) lines.push({ text: "Se detuvo por el presupuesto o el límite de ejecuciones de IA.", tone: "yellow" });
+  const auto = isRecord(result.autoImport) ? result.autoImport : null;
+  if (auto) {
+    const imported = Array.isArray(auto.imported) ? auto.imported.length : 0;
+    if (auto.mode === "paused") lines.push({ text: str(auto.notice) ?? "Importación automática en pausa.", tone: "yellow" });
+    if (auto.mode === "on" || imported > 0) {
+      counts.push({ label: "Importados automáticamente", value: imported });
+      const skipped = isRecord(auto.skipped) ? Object.entries(auto.skipped).filter(([, v]) => num(v) !== null && num(v)! > 0) : [];
+      const excluded = skipped.reduce((acc, [, v]) => acc + num(v)!, 0);
+      if (excluded > 0) {
+        const reasons = skipped.map(([key, v]) => `${AUTO_IMPORT_SKIP_LABELS[key] ?? key} (${num(v)})`).join(", ");
+        lines.push({ text: `${excluded} excluidos de la importación automática: ${reasons}.`.slice(0, 400), tone: "gray" });
+      }
+      const flows = isRecord(auto.flows) ? auto.flows : null;
+      const started = num(flows?.started) ?? 0;
+      if (started > 0) lines.push({ text: `Se lanzaron ${started} ${started === 1 ? "flujo" : "flujos"} de «Crear embudo con IA» (todo en borrador).`, tone: "gray" });
+      if ((num(flows?.failed) ?? 0) > 0) lines.push({ text: `${num(flows?.failed)} flujos no se pudieron lanzar.`, tone: "red" });
+    }
+  }
+  return { counts, lines, simulated: num(result.simulated) };
+}
+
 /** Devuelve `null` para los tipos sin presentación propia (se sigue mostrando el JSON truncado). */
 export function describeJobResult(type: string, result: unknown): DescribedJobResult | null {
   if (!isRecord(result)) return null;
   if (type === "funnel.copywrite") return describeCopywrite(result);
   if (type === "sales-page.flow") return describeFlow(result);
   if (type === "crm.qualify-leads") return describeQualify(result);
+  if (type === "dropi.catalog-sync") return describeCatalogSync(result);
+  if (type === "dropi.scout-candidates") return describeScout(result);
   return null;
 }

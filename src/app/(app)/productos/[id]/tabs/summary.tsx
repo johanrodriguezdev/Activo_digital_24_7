@@ -56,7 +56,7 @@ export function SummaryTab({ overview, funnels, canWrite }: { overview: ProductO
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
         <section aria-labelledby="ficha-producto" className="surface h-fit xl:col-span-2">
           <header className="flex items-center gap-3 px-5 pt-4.5 sm:px-6">
-            <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600">
+            <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
               <FileText className="h-4 w-4" strokeWidth={ICON_STROKE} />
             </span>
             <h2 id="ficha-producto" className="text-[15px]/6 font-medium text-slate-900">Qué vendes</h2>

@@ -5,8 +5,11 @@ import { db, type Tx } from "@/server/db";
 import { audit } from "@/server/audit";
 import { MemberRole } from "@/generated/prisma/enums";
 import { ForbiddenError, NotFoundError, parseInput, PolicyError, ValidationError } from "@/server/errors";
+import type { Decimal } from "@/lib/money";
+import { spentThisMonthCop } from "@/server/modules/approvals/requests";
 import { assertCan, type TenantContext } from "@/server/permissions";
-import { boolFromForm } from "@/server/validation";
+import { boolFromForm, optionalMoney } from "@/server/validation";
+import { getSoleOwnerMode, type SoleOwnerMode } from "./sole-owner";
 
 export function slugify(text: string) {
   return text
@@ -109,6 +112,64 @@ export async function updateOrganizationSettings(ctx: TenantContext, input: unkn
     },
   });
   return org;
+}
+
+// --- Modo dueño único ---
+
+// Formulario propio (no se amplía updateOrganizationSettings): una casilla ausente vale false y
+// cualquier envío del formulario general sin estos campos apagaría el modo sin querer.
+export const soleOwnerSettingsSchema = z.object({
+  soleOwnerMode: boolFromForm,
+  soleOwnerAutoApproveOffers: boolFromForm,
+  soleOwnerAutoPublish: boolFromForm,
+  soleOwnerAutoSend: boolFromForm,
+  soleOwnerAutoSpend: boolFromForm,
+  // Vacío = sin tope = sin gasto automático.
+  soleOwnerSpendCapCop: optionalMoney("El tope debe ser un importe igual o mayor que 0 (ej. 200000)."),
+});
+
+function soleOwnerSnapshot(org: { soleOwnerMode: boolean; soleOwnerAutoApproveOffers: boolean; soleOwnerAutoPublish: boolean; soleOwnerAutoSend: boolean; soleOwnerAutoSpend: boolean; soleOwnerSpendCapCop: Decimal | null }) {
+  return {
+    soleOwnerMode: org.soleOwnerMode,
+    soleOwnerAutoApproveOffers: org.soleOwnerAutoApproveOffers,
+    soleOwnerAutoPublish: org.soleOwnerAutoPublish,
+    soleOwnerAutoSend: org.soleOwnerAutoSend,
+    soleOwnerAutoSpend: org.soleOwnerAutoSpend,
+    soleOwnerSpendCapCop: org.soleOwnerSpendCapCop?.toString() ?? null,
+  };
+}
+
+/** Guarda el modo dueño único y sus interruptores. Solo una persona con `settings:manage`. */
+export async function updateSoleOwnerSettings(ctx: TenantContext, raw: unknown) {
+  assertCan(ctx, "settings:manage");
+  if (ctx.actorType !== "USER") throw new ForbiddenError("Solo una persona puede cambiar el modo dueño único.");
+  const data = parseInput(soleOwnerSettingsSchema, raw);
+  return db.$transaction(async (tx) => {
+    const before = await tx.organization.findUnique({ where: { id: ctx.organizationId } });
+    if (!before) throw new NotFoundError("La organización");
+    const org = await tx.organization.update({ where: { id: ctx.organizationId }, data });
+    // Riesgo 3: el cambio habilita aprobaciones automáticas de acciones de riesgo 3.
+    await audit(ctx, {
+      action: "organization.soleOwner.update",
+      entityType: "Organization",
+      entityId: org.id,
+      riskLevel: 3,
+      metadata: { before: soleOwnerSnapshot(before), after: soleOwnerSnapshot(org) },
+    }, tx);
+    return org;
+  });
+}
+
+export interface SoleOwnerSettings extends SoleOwnerMode {
+  /** Gasto aprobado automáticamente este mes en COP; null si no se pudo calcular («desconocido»). */
+  spentThisMonthCop: Decimal | null;
+}
+
+/** Estado del modo dueño único para la interfaz (Administración, Cuenta, Aprobaciones). */
+export async function getSoleOwnerSettings(ctx: TenantContext): Promise<SoleOwnerSettings> {
+  assertCan(ctx, "data:read");
+  const mode = await getSoleOwnerMode(ctx);
+  return { ...mode, spentThisMonthCop: await spentThisMonthCop(ctx, db, mode.timezone) };
 }
 
 export async function listMembers(ctx: TenantContext) {

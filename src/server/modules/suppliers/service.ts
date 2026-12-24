@@ -164,11 +164,13 @@ export async function resolveSupplierForProduct(
   ctx: TenantContext,
   tx: Tx,
   input: { supplierId: string | null; newSupplierName: string | null },
+  /** Solo al crear un proveedor nuevo (p. ej. «Dropi» con país CO). */
+  createDefaults?: { country?: string },
 ): Promise<string | null> {
   if (input.newSupplierName) {
     const existing = await findByName(tx, ctx.organizationId, input.newSupplierName);
     if (existing) return existing.id;
-    const supplier = await tx.supplier.create({ data: { organizationId: ctx.organizationId, name: input.newSupplierName } });
+    const supplier = await tx.supplier.create({ data: { organizationId: ctx.organizationId, name: input.newSupplierName, country: createDefaults?.country ?? null } });
     await audit(ctx, { action: "supplier.create", entityType: "Supplier", entityId: supplier.id, riskLevel: 1, metadata: { name: supplier.name } }, tx);
     return supplier.id;
   }

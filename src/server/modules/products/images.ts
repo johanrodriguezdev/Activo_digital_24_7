@@ -165,6 +165,25 @@ export async function addProductImageUrl(ctx: TenantContext, input: unknown): Pr
   });
 }
 
+/**
+ * Imágenes por URL https de un producto recién creado, dentro de su transacción (importar un candidato
+ * de Descubrir). Descarta las URL no válidas, crea como máximo 10 y audita cada una. El producto debe
+ * ser de la organización. Devuelve cuántas se crearon.
+ */
+export async function addExternalImagesInTx(ctx: TenantContext, tx: Tx, productId: string, urls: string[]): Promise<number> {
+  const product = await tx.product.findFirst({ where: { id: productId, organizationId: ctx.organizationId }, select: { id: true } });
+  if (!product) throw new NotFoundError("El producto");
+  const httpsUrl = safeUrl({ httpsOnly: true });
+  const valid = urls.filter((url) => httpsUrl.safeParse(url).success).slice(0, MAX_IMAGES_PER_PRODUCT);
+  for (const [position, url] of valid.entries()) {
+    const asset = await tx.productAsset.create({
+      data: { productId: product.id, kind: "IMAGE", storageKey: "", fileName: new URL(url).host.slice(0, 120), mimeType: "", sizeBytes: 0, externalUrl: url, position },
+    });
+    await audit(ctx, { action: "product.image.create", entityType: "Product", entityId: product.id, metadata: auditMetadata(asset) }, tx);
+  }
+  return valid.length;
+}
+
 async function findImage(ctx: TenantContext, assetId: string) {
   const asset = await db.productAsset.findFirst({ where: { id: assetId, kind: "IMAGE", product: { organizationId: ctx.organizationId } } });
   if (!asset) throw new NotFoundError("La imagen");

@@ -1,20 +1,21 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ChartColumn, ChevronRight, CircleCheck, ExternalLink, Palette, Plus, Send, Settings2, Sparkles } from "lucide-react";
+import { ChartColumn, ChevronRight, CircleCheck, ExternalLink, Palette, Plus, Send, Settings2, ShieldAlert, Sparkles } from "lucide-react";
 import { notFound } from "next/navigation";
 import type { SectionType } from "@/generated/prisma/enums";
 import { ActionForm, CheckboxField, FormActions, FormSection, SelectField, SubmitButton, TextAreaField, TextField } from "@/components/form";
 import { SalesPageView } from "@/components/sales-page-view";
-import { Badge, Card, Notice, PageHeader, SimulatedBadge, Stat } from "@/components/ui";
+import { Badge, Card, ICON_STROKE, Notice, PageHeader, SimulatedBadge, Stat } from "@/components/ui";
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { label, optionsOf } from "@/lib/labels";
 import { productImageSrc } from "@/lib/product-images";
 import { NotFoundError } from "@/server/errors";
 import { pageEventStats, rate } from "@/server/modules/funnels/analytics";
 import { listOfferOptions } from "@/server/modules/offers/service";
-import { productImageRef } from "@/server/modules/sales-pages/content";
+import { DEFAULT_DECLINE_LABEL } from "@/server/modules/offers/complementary-rules";
+import { hasPlaceholder, HUMAN_ONLY_SECTION_TYPES, productImageRef } from "@/server/modules/sales-pages/content";
 import { FONTS, THEMES, WIDTHS } from "@/server/modules/sales-pages/design";
-import { getSalesPage, NEXT_STEP_LINK, nextFunnelStep, pageApprovalState, pagePublishProblems, type SalesPageDetail } from "@/server/modules/sales-pages/service";
+import { getSalesPage, NEXT_STEP_LINK, nextFunnelStep, pageApprovalState, pagePublishProblems, pageViewOffer, type SalesPageDetail } from "@/server/modules/sales-pages/service";
 import { param } from "@/server/pages";
 import { can } from "@/server/permissions";
 import { requireTenant } from "@/server/tenancy";
@@ -33,6 +34,7 @@ import {
   updateSectionAction,
 } from "../actions";
 import { SalesPageStatusBadge } from "../status-badge";
+import { SuggestedImage } from "./suggested-image";
 
 export const metadata: Metadata = { title: "Página de venta" };
 
@@ -49,9 +51,29 @@ const SECTION_HINTS: Partial<Record<SectionType, string>> = {
   VIDEO: "Enlace de YouTube o Vimeo. Se inserta sin cookies de seguimiento (YouTube) o con el reproductor de Vimeo.",
   GUARANTEE: "La garantía registrada en la oferta aprobada se muestra automáticamente. No escribas otra.",
   BONUSES: "Los complementos registrados en la oferta aprobada se muestran automáticamente.",
+  AGITATION: "Empática, sin humillar: qué cuesta no resolverlo y qué ya probó tu cliente. Sin cifras que no puedas demostrar.",
+  MECHANISM: "El nombre de tu método, por qué funciona cuando otras cosas fallan y de 2 a 4 pilares. Sin estudios ni avales que no tengas.",
+  SOCIAL_PROOF: "Solo testimonios reales, con permiso de cada cliente. La IA nunca los escribe. Usa un titular como «Lo que dicen quienes ya lo usan».",
+  URGENCY: "Actívala solo con una urgencia real: fecha de cierre, cupos, stock o bono limitado. Sin cuentas atrás.",
+  DECLINE: "Lleva al siguiente paso del embudo. Usa un texto neutro, como «No, gracias».",
 };
 
-type Fields = { items?: boolean; cta?: boolean; media?: boolean; image?: boolean; form?: boolean };
+/** Etiqueta y ayuda del campo de lista según el tipo de sección. */
+const ITEMS_FIELD: Partial<Record<SectionType, { label: string; hint?: string }>> = {
+  FAQ: { label: "Preguntas (una por línea)" },
+  STEPS: { label: "Pasos (uno por línea)" },
+  AGITATION: { label: "Situaciones (una por línea)", hint: "Lo que ya probó tu cliente o lo que le cuesta seguir así." },
+  MECHANISM: { label: "Pilares (uno por línea)", hint: "De 2 a 4. Formato opcional: «Pilar: explicación»." },
+  SOCIAL_PROOF: { label: "Testimonios (uno por línea: Cita | Nombre)", hint: "Copia la cita tal como la dio el cliente. Sin estrellas ni cifras que no puedas demostrar." },
+};
+
+/** Aviso fijo de las secciones que solo se completan con datos reales (prueba social y urgencia). */
+const REAL_DATA_NOTICE: Partial<Record<SectionType, string>> = {
+  SOCIAL_PROOF: "Actívala solo cuando tengas testimonios reales de clientes, con su permiso para publicarlos. La IA nunca los escribe: escribe tú cada cita y el nombre de quien la dio.",
+  URGENCY: "Actívala solo si tienes una urgencia real: fecha de cierre, cupos, stock o un bono limitado. La IA no redacta esta sección y la página no muestra cuentas atrás.",
+};
+
+type Fields = { items?: boolean; cta?: boolean; media?: boolean; image?: boolean; form?: boolean; /** Solo el texto del enlace (el destino es fijo). */ ctaLabelOnly?: boolean };
 const FIELDS: Record<SectionType, Fields> = {
   HERO: { cta: true, image: true },
   VALUE_PROPOSITION: { items: true, cta: true },
@@ -68,6 +90,11 @@ const FIELDS: Record<SectionType, Fields> = {
   VIDEO: { media: true },
   GUARANTEE: {},
   BONUSES: {},
+  AGITATION: { items: true },
+  MECHANISM: { items: true },
+  SOCIAL_PROOF: { items: true },
+  URGENCY: { cta: true },
+  DECLINE: { ctaLabelOnly: true },
 };
 
 /** Valor que guarda la sección para una imagen del producto: la URL si es externa o la referencia si es subida. */
@@ -117,6 +144,19 @@ function SectionEditor({ page, section, index, total, open }: { page: SalesPageD
   const warnings = c.reviewWarnings;
   const fields = FIELDS[section.type];
   const inFunnel = Boolean(page.funnel);
+  const humanOnly = HUMAN_ONLY_SECTION_TYPES.includes(section.type);
+  const realDataNotice = REAL_DATA_NOTICE[section.type];
+  // Upsell y downsell: el precio sale de la oferta complementaria aprobada, no de la oferta principal.
+  const complementPricing = section.type === "PRICING" && (page.kind === "UPSELL" || page.kind === "DOWNSELL");
+  const hint = complementPricing ? (
+    <>
+      El precio sale de la oferta complementaria aprobada.{" "}
+      {page.complementaryOffer ? (
+        <Link href={`/ofertas/${page.complementaryOffer.offerId}#complementarias`} className="font-medium text-brand-700 hover:underline">Ver ofertas complementarias</Link>
+      ) : null}
+    </>
+  ) : SECTION_HINTS[section.type];
+  const itemsField = ITEMS_FIELD[section.type] ?? { label: "Lista (una entrada por línea)" };
   return (
     <details className="group rounded-xl border border-slate-200 bg-white shadow-xs transition-shadow open:shadow-md open:ring-1 open:ring-brand-100" open={open}>
       <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold text-slate-900 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-500 [&::-webkit-details-marker]:hidden">
@@ -124,6 +164,7 @@ function SectionEditor({ page, section, index, total, open }: { page: SalesPageD
         <span className="flex h-6 min-w-6 items-center justify-center rounded-md bg-slate-100 px-1.5 text-xs font-semibold text-slate-500">{index + 1}</span>
         {label("sectionType", section.type)}
         {c.title ? <span className="max-w-[16rem] truncate font-normal text-slate-500">· {c.title}</span> : null}
+        {humanOnly ? <Badge title="Solo se activa con datos reales escritos por una persona">Solo datos reales</Badge> : null}
         {!section.enabled ? <Badge>Oculta</Badge> : null}
         {c.simulated ? <SimulatedBadge simulated /> : null}
         {warnings.length ? (
@@ -133,6 +174,19 @@ function SectionEditor({ page, section, index, total, open }: { page: SalesPageD
         ) : null}
       </summary>
       <div className="flex flex-col gap-3 border-t border-slate-100 px-4 py-4">
+        {realDataNotice ? (
+          // Texto fijo: sin role de estado (no es un aviso que cambie).
+          <div className="flex gap-3 rounded-card border border-amber-200 bg-amber-50/70 px-4 py-3 text-sm/5 text-amber-900">
+            <ShieldAlert aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" strokeWidth={ICON_STROKE} />
+            <div className="min-w-0 flex-1">
+              <p className="font-semibold">Solo con datos reales</p>
+              <p className="mt-0.5 text-amber-800">{realDataNotice}</p>
+              {[c.title, c.body, ...c.items].some(hasPlaceholder) ? (
+                <p className="mt-1.5 text-amber-800">Quedan textos entre [corchetes]: sustitúyelos antes de mostrar la sección o la página no se podrá publicar.</p>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
         {warnings.length ? (
           <Notice tone="yellow" title="Revisa estas afirmaciones">
             <ul className="mt-1 flex list-disc flex-col gap-1 pl-4 marker:text-amber-500">
@@ -158,14 +212,18 @@ function SectionEditor({ page, section, index, total, open }: { page: SalesPageD
           <ActionForm action={removeSectionAction.bind(null, page.id, section.id)} confirmMessage="¿Eliminar esta sección? Su contenido queda en la auditoría.">
             <SubmitButton variant="secondary" pendingText="…">Eliminar</SubmitButton>
           </ActionForm>
-          {c.agentRunId ? <Link href={`/agentes/ejecuciones/${c.agentRunId}`} className="self-center text-xs text-brand-700 hover:underline">Redactado por IA</Link> : null}
+          {c.agentRunId ? (
+            <Link href={`/agentes/ejecuciones/${c.agentRunId}`} className="inline-flex min-h-10 items-center self-center rounded-sm text-xs text-brand-700 hover:underline focus-visible:outline-2 focus-visible:outline-brand-500 sm:min-h-0">
+              Redactado por IA (brief y detalles)
+            </Link>
+          ) : null}
         </div>
         <ActionForm action={updateSectionAction.bind(null, page.id, section.id)} className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <div className="sm:col-span-2"><CheckboxField name="enabled" label="Mostrar esta sección" defaultChecked={section.enabled} hint={SECTION_HINTS[section.type]} /></div>
+          <div className="sm:col-span-2"><CheckboxField name="enabled" label="Mostrar esta sección" defaultChecked={section.enabled} hint={hint} /></div>
           <TextField name="title" label={section.type === "IMAGE" ? "Título (texto alternativo)" : "Título"} defaultValue={c.title} className="sm:col-span-2" />
           <TextAreaField name="body" label={section.type === "IMAGE" ? "Pie de imagen" : "Texto"} defaultValue={c.body} rows={4} className="sm:col-span-2" />
           {fields.items ? (
-            <TextAreaField name="items" label={section.type === "FAQ" ? "Preguntas (una por línea)" : section.type === "STEPS" ? "Pasos (uno por línea)" : "Lista (una entrada por línea)"} defaultValue={c.items.join("\n")} rows={3} className="sm:col-span-2" />
+            <TextAreaField name="items" label={itemsField.label} hint={itemsField.hint} defaultValue={c.items.join("\n")} rows={3} className="sm:col-span-2" />
           ) : null}
           {fields.media ? (
             <TextField name="mediaUrl" label="Enlace del video" defaultValue={c.mediaUrl} placeholder="https://www.youtube.com/watch?v=…" className="sm:col-span-2" />
@@ -183,6 +241,9 @@ function SectionEditor({ page, section, index, total, open }: { page: SalesPageD
               />
             </>
           ) : null}
+          {fields.ctaLabelOnly ? (
+            <TextField name="ctaLabel" label="Texto del enlace" defaultValue={c.ctaLabel ?? DEFAULT_DECLINE_LABEL} className="sm:col-span-2" hint="Siempre lleva al siguiente paso del embudo." />
+          ) : null}
           {fields.form ? (
             <>
               <TextField name="ctaLabel" label="Texto del botón de envío" defaultValue={c.ctaLabel} className="sm:col-span-2" />
@@ -192,6 +253,7 @@ function SectionEditor({ page, section, index, total, open }: { page: SalesPageD
           ) : null}
           <div className="flex justify-end sm:col-span-2"><SubmitButton variant="secondary">Guardar sección</SubmitButton></div>
         </ActionForm>
+        <SuggestedImage sectionId={section.id} brief={c.imageBrief} prompt={c.imagePrompt} stale={c.agentRunId === null && Boolean(c.imagePrompt)} />
       </div>
     </details>
   );
@@ -226,13 +288,14 @@ export default async function SalesPageDetailPage({ params, searchParams }: { pa
   // Quien puede aprobar publica en un clic; el resto envía la solicitud a Aprobaciones.
   const publishesDirectly = can(tenant, "approvals:decide");
   const editable = canWrite && (page.status === "DRAFT" || page.status === "PENDING_APPROVAL");
-  const version = page.offer?.currentVersion ?? null;
   const publicPath = `/p/${tenant.organization.slug}/${page.slug}`;
   const fullPreview = `/vista-previa/paginas/${page.id}`;
   const productOffers = offers.filter((o) => o.productId === page.productId);
-  const previewOffer = version
-    ? { price: version.price.toString(), currency: version.currency, terms: version.purchaseConditions, guarantee: version.guarantee, bonuses: (version.addOns ?? "").split("\n").map((l) => l.trim()).filter(Boolean) }
-    : null;
+  const version = page.offer?.currentVersion ?? null;
+  const previewOffer = pageViewOffer(page);
+  const complementPage = page.kind === "UPSELL" || page.kind === "DOWNSELL";
+  // Upsell y downsell no cambian de tipo, y ninguna otra página puede pasar a serlo (las crea el flujo de IA).
+  const kindOptions = optionsOf("salesPageKind").filter((o) => (complementPage ? o.value === page.kind : o.value !== "UPSELL" && o.value !== "DOWNSELL"));
   const mobile = param(query, "vista") === "movil";
   const next = nextFunnelStep(page);
   const stepIndex = page.funnel ? page.funnel.pages.findIndex((p) => p.id === page.id) : -1;
@@ -356,7 +419,8 @@ export default async function SalesPageDetailPage({ params, searchParams }: { pa
             <Card icon={Sparkles} title="Redactar con IA" description="El copywriter reescribe títulos, textos, listas y botones de las secciones visibles.">
               <ul className="mb-4 flex flex-col gap-1.5 text-sm/6 text-slate-600">
                 <li className="flex gap-2.5"><span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand-400" />Usa solo el producto y la versión aprobada de la oferta. Nunca cambia los enlaces.</li>
-                <li className="flex gap-2.5"><span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand-400" />No inventa garantías, descuentos ni testimonios.</li>
+                <li className="flex gap-2.5"><span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand-400" />No inventa garantías, descuentos, testimonios ni urgencia. La prueba social y la urgencia las completas tú.</li>
+                <li className="flex gap-2.5"><span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand-400" />Propone para cada sección una imagen y un prompt en inglés para copiar. Los verás en «Imagen sugerida».</li>
                 <li className="flex gap-2.5"><span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand-400" />En captación y gracias puede redactar sin oferta (sin tocar precio, condiciones, garantía ni bonos).</li>
                 <li className="flex gap-2.5"><span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-brand-400" />Revisa el resultado antes de solicitar la publicación. Consume presupuesto de IA.</li>
               </ul>
@@ -393,15 +457,22 @@ export default async function SalesPageDetailPage({ params, searchParams }: { pa
                 <FormSection title="Página" description="Nombre interno, dirección pública, tipo y oferta que vende.">
                   <TextField name="title" label="Título interno" defaultValue={page.title} required />
                   <TextField name="slug" label="Dirección (slug)" defaultValue={page.slug} required />
-                  <SelectField name="kind" label="Tipo de página" options={optionsOf("salesPageKind")} defaultValue={page.kind} hint="Venta exige oferta y botón; captación exige formulario." />
-                  <SelectField
-                    name="offerId"
-                    label="Oferta"
-                    options={productOffers.map((o) => ({ value: o.id, label: `${o.name}${o.currentVersionId ? "" : " (sin versión aprobada)"}` }))}
-                    defaultValue={page.offerId ?? ""}
-                    placeholder="Ninguna"
-                    hint={version ? `Versión aprobada v${version.versionNumber}: ${formatMoney(version.price, version.currency)}.` : "Sin versión aprobada: una página de venta no se puede publicar."}
-                  />
+                  <SelectField name="kind" label="Tipo de página" options={kindOptions} defaultValue={page.kind} hint="Venta exige oferta y botón; captación exige formulario." />
+                  {complementPage ? (
+                    <p className="text-[13px]/5 text-slate-600 sm:col-span-2">
+                      El precio y el enlace de pago salen de la oferta complementaria.{" "}
+                      {page.complementaryOffer ? <Link href={`/ofertas/${page.complementaryOffer.offerId}#complementarias`} className="font-medium text-brand-700 hover:underline">Ver ofertas complementarias</Link> : "Esta página ya no tiene oferta complementaria."}
+                    </p>
+                  ) : (
+                    <SelectField
+                      name="offerId"
+                      label="Oferta"
+                      options={productOffers.map((o) => ({ value: o.id, label: `${o.name}${o.currentVersionId ? "" : " (sin versión aprobada)"}` }))}
+                      defaultValue={page.offerId ?? ""}
+                      placeholder="Ninguna"
+                      hint={version ? `Versión aprobada v${version.versionNumber}: ${formatMoney(version.price, version.currency)}.` : "Sin versión aprobada: una página de venta no se puede publicar."}
+                    />
+                  )}
                 </FormSection>
                 <FormSection title="Buscadores y redes" description="Cómo se ve la página al buscarla o compartirla. Todo es opcional." columns={1}>
                   <TextField name="seoTitle" label="Título para buscadores y redes" defaultValue={page.seoTitle} maxLength={70} hint="Opcional. Máximo 70 caracteres; por defecto, el titular." className="sm:col-span-2" />
@@ -445,7 +516,7 @@ export default async function SalesPageDetailPage({ params, searchParams }: { pa
                 </span>
               </span>
             </div>
-            <div className={`max-h-[80vh] overflow-y-auto ${mobile ? "bg-slate-100 py-4" : ""}`}>
+            <div className={`theme-light max-h-[80vh] overflow-y-auto ${mobile ? "bg-slate-100 py-4" : ""}`}>
               <div className={mobile ? "mx-auto w-[375px] overflow-hidden rounded-xl border border-slate-300 shadow" : ""}>
                 <SalesPageView
                   title={page.title}

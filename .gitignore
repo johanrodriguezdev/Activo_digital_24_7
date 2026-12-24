@@ -44,3 +44,6 @@ next-env.d.ts
 /.local/
 /src/generated/
 !.env.example
+
+# perfiles de navegador de las pruebas de QA (pueden contener cookies y sesiones)
+chrome-profile-*/

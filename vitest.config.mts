@@ -30,6 +30,8 @@ export default defineConfig({
       BETTER_AUTH_SECRET: "test-secret-solo-para-pruebas-automaticas-0123456789",
       BETTER_AUTH_URL: "http://localhost:3000",
       AI_DEFAULT_PROVIDER: "mock",
+      // Clave de cifrado SOLO para pruebas (no es la de ningún entorno real); las pruebas no dependen de .env.
+      APP_ENCRYPTION_KEY: "746573742d6b65792d736f6c6f2d706172612d707275656261732d3031323334",
       NODE_ENV: "test",
     },
   },

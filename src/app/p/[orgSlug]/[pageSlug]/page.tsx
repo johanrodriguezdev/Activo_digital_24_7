@@ -5,7 +5,7 @@ import { cache } from "react";
 import { SalesPageView } from "@/components/sales-page-view";
 import { EVENT, recordPublicEvent } from "@/server/modules/funnels/analytics";
 import { THEMES } from "@/server/modules/sales-pages/design";
-import { getPublishedPage, publicPagePath } from "@/server/modules/sales-pages/service";
+import { getPublishedPage, NEXT_STEP_LINK, publicPagePath } from "@/server/modules/sales-pages/service";
 import { LeadForm } from "../../lead-form";
 import { readVisitor } from "../../visitor";
 
@@ -66,7 +66,8 @@ export default async function PublicSalesPage({ params, searchParams }: Props) {
         kind={page.kind}
         brand={page.organizationName}
         funnelSteps={page.funnelSteps}
-        resolveLink={(section) => `${basePath}/ir/${section.id}${visitor.carry}`}
+        // Sin paso siguiente publicado, el botón «siguiente» (y el «No, gracias») no se muestra: nunca vuelve a esta página.
+        resolveLink={(section) => (section.content.ctaUrl === NEXT_STEP_LINK && !page.nextStepPath ? null : `${basePath}/ir/${section.id}${visitor.carry}`)}
         stickyCta
         productImageSrc={(assetId) => `${basePath}/imagen/${encodeURIComponent(assetId)}`}
         renderLeadForm={(section) => (

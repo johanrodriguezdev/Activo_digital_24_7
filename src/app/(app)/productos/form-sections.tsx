@@ -26,7 +26,7 @@ export function ProductSection({ id, title, description, icon: Icon, hidden, foo
     <fieldset id={id} hidden={hidden} className="surface min-w-0 scroll-mt-20 overflow-hidden">
       <legend className="sr-only">{title}</legend>
       <div aria-hidden className="flex items-start gap-3 px-5 pt-5 sm:px-6">
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
           <Icon className="h-4 w-4" strokeWidth={ICON_STROKE} />
         </span>
         <div className="min-w-0">

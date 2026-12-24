@@ -40,7 +40,7 @@ function OrganizationSwitcher({ organization, roleLabel, organizations, collapse
   const ref = useDismiss(open, () => setOpen(false));
   const multiple = organizations.length > 1;
   const badge = (
-    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-linear-135 from-brand-100 to-acento-100 text-[11px] font-semibold text-brand-800 ring-1 ring-brand-200/70">{initials(organization.name)}</span>
+    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-slate-200/80 text-[11px] font-semibold text-slate-700">{initials(organization.name)}</span>
   );
   const content = (
     <>
@@ -54,7 +54,7 @@ function OrganizationSwitcher({ organization, roleLabel, organizations, collapse
       {multiple && !collapsed ? <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden /> : null}
     </>
   );
-  const boxClass = clsx("flex w-full items-center gap-2.5 rounded-lg border border-line bg-white p-1.5 shadow-xs", collapsed && "justify-center border-transparent bg-transparent p-0");
+  const boxClass = clsx("flex w-full items-center gap-2.5 rounded-lg border border-transparent p-1.5", collapsed && "justify-center border-transparent bg-transparent p-0");
   if (!multiple) return <div className={boxClass} title={collapsed ? `${organization.name} · ${roleLabel}` : undefined}>{content}</div>;
   return (
     <div ref={ref} className="relative">
@@ -64,7 +64,7 @@ function OrganizationSwitcher({ organization, roleLabel, organizations, collapse
         aria-expanded={open}
         aria-haspopup="menu"
         title={collapsed ? `${organization.name} · ${roleLabel}` : undefined}
-        className={clsx(boxClass, "transition-colors hover:border-slate-300 hover:bg-slate-50")}
+        className={clsx(boxClass, "transition-colors hover:border-line hover:bg-white")}
       >
         {content}
         <span className="sr-only">Cambiar de organización</span>
@@ -99,7 +99,7 @@ function NavLinks({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: 
         // Cada grupo va separado del anterior por una línea a todo el ancho.
         <div key={group.title} className={clsx(collapsed ? "-mx-2 px-2" : "-mx-3 px-3", index > 0 && "mt-4")}>
           {collapsed ? null : (
-            <p className="px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">{group.title}</p>
+            <p className="px-2.5 pb-1 text-xs/5 font-medium text-slate-500">{group.title}</p>
           )}
           <ul className="flex flex-col gap-px">
             {group.items.map((item) => {
@@ -115,7 +115,7 @@ function NavLinks({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: 
                     className={clsx(
                       "group relative flex items-center gap-2.5 rounded-md text-[13.5px] leading-5 transition-colors",
                       collapsed ? "mx-auto h-9 w-9 justify-center" : "px-2.5 py-1.5",
-                      active ? "bg-brand-50 font-medium text-brand-700" : "text-slate-700 hover:bg-slate-100 hover:text-slate-900",
+                      active ? "bg-white font-medium text-slate-900 shadow-xs ring-1 ring-line" : "text-slate-600 hover:bg-slate-200/50 hover:text-slate-900",
                     )}
                   >
                     <Icon
@@ -157,7 +157,7 @@ function SaleRoute({ progress, collapsed, onNavigate }: { progress: SidebarProps
     );
   }
   return (
-    <Link href={next?.href ?? "/dashboard"} onClick={onNavigate} className="group block rounded-xl bg-linear-135 from-brand-50 via-white to-acento-100/70 p-3 ring-1 ring-brand-100 transition-shadow hover:shadow-card-hover">
+    <Link href={next?.href ?? "/dashboard"} onClick={onNavigate} className="group block rounded-xl border border-line bg-white p-3 transition-shadow hover:shadow-card-hover">
       <span className="flex items-baseline justify-between gap-2" aria-hidden>
         <span className="text-[13px] font-semibold text-slate-900">{next ? "Ruta a tu primera venta" : "Primera venta registrada"}</span>
         <span className="text-[11px] font-medium text-brand-700 tabular-nums">{done}/{total}</span>
@@ -166,7 +166,7 @@ function SaleRoute({ progress, collapsed, onNavigate }: { progress: SidebarProps
         {steps.map((state, i) => (
           <span
             key={i}
-            className={clsx("flex-1 rounded-sm", state === "done" ? "bg-linear-to-t from-brand-600 to-brand-400" : state === "current" ? "bg-acento-500" : "bg-slate-200")}
+            className={clsx("flex-1 rounded-sm", state === "done" ? "bg-brand-600" : state === "current" ? "bg-acento-500" : "bg-slate-200")}
             style={{ height: 6 + i * 2.5 }}
           />
         ))}
@@ -222,7 +222,7 @@ export function Sidebar(props: SidebarProps) {
   return (
     <>
       {/* Móvil: barra superior y panel deslizante. */}
-      <div className="sticky top-0 z-30 flex h-14 items-center gap-1 border-b border-line bg-white/90 px-3 backdrop-blur sm:px-4 lg:hidden">
+      <div className="sticky top-0 z-30 flex h-14 items-center gap-1 border-b border-line bg-app/90 px-3 backdrop-blur sm:px-4 lg:hidden">
         <Logo collapsed={false} />
         <div className="ml-auto">{props.mobileActions}</div>
         <button
@@ -238,8 +238,8 @@ export function Sidebar(props: SidebarProps) {
       </div>
       {mobileOpen ? (
         <div className="fixed inset-0 z-50 lg:hidden">
-          <div className="absolute inset-0 animate-[fade-in_150ms_ease-out] bg-slate-950/50" onClick={() => setMobileOpen(false)} aria-hidden />
-          <div id="mobile-nav" role="dialog" aria-modal="true" aria-label="Menú" className="absolute inset-y-0 left-0 flex w-[min(20rem,85vw)] animate-[slide-in_200ms_ease-out] flex-col bg-white shadow-2xl">
+          <div className="absolute inset-0 animate-[fade-in_150ms_ease-out] bg-black/50" onClick={() => setMobileOpen(false)} aria-hidden />
+          <div id="mobile-nav" role="dialog" aria-modal="true" aria-label="Menú" className="absolute inset-y-0 left-0 flex w-[min(20rem,85vw)] animate-[slide-in_200ms_ease-out] flex-col bg-app shadow-2xl">
             <div className="flex h-14 shrink-0 items-center justify-between border-b border-line px-4">
               <Logo collapsed={false} />
               <button type="button" onClick={() => setMobileOpen(false)} className="-mr-2 flex h-11 w-11 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900">
@@ -261,7 +261,7 @@ export function Sidebar(props: SidebarProps) {
       {/* Escritorio. */}
       <aside
         className={clsx(
-          "sticky top-0 hidden h-screen shrink-0 flex-col border-r border-line bg-white transition-[width] duration-200 ease-out lg:flex",
+          "sticky top-0 hidden h-screen shrink-0 flex-col border-r border-line bg-app transition-[width] duration-200 ease-out lg:flex",
           collapsed ? "w-16" : "w-64",
         )}
         aria-label="Barra lateral"
@@ -285,7 +285,7 @@ export function Sidebar(props: SidebarProps) {
                 type="button"
                 onClick={toggle}
                 title="Contraer menú (Ctrl+B)"
-                className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+                className="rounded-md p-1.5 text-slate-400 transition-colors hover:bg-slate-200/60 hover:text-slate-700"
               >
                 <PanelLeftClose className="h-4 w-4" strokeWidth={1.75} aria-hidden />
                 <span className="sr-only">Contraer menú</span>

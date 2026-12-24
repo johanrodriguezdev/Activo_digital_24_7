@@ -9,6 +9,7 @@ import { Badge, Card, DescriptionList, ICON_STROKE, LinkButton, Notice, PageHead
 import { formatDateTime, formatMoney } from "@/lib/format";
 import { label } from "@/lib/labels";
 import { orNotFound, param } from "@/server/pages";
+import { EXTRAS_MESSAGES } from "@/server/modules/sales-page-flow/messages";
 import { getSalesPageFlow, stepOf, type FlowPageView, type FlowStep, type FlowStepKey, type SalesPageFlowView } from "@/server/modules/sales-page-flow/service";
 import { requireTenant } from "@/server/tenancy";
 import { approveFlowOfferAction, cancelSalesPageFlowAction, resumeSalesPageFlowAction } from "../actions";
@@ -42,7 +43,40 @@ const FAILED_RESUME_NOTE: Partial<Record<FlowStepKey, string>> = {
   design: "Al reanudar se repite el diseño de todas las páginas. No se creó ninguna página.",
   copy: "Al reanudar se continúa con las páginas que faltan por redactar.",
   campaign: "Las páginas ya están creadas. Al reanudar solo se prepara la campaña; no se creó ninguna.",
+  sequence: "Las páginas y la campaña ya están creadas. Al reanudar solo se redacta la secuencia; no se guardó ninguna.",
+  extras: EXTRAS_MESSAGES.resume,
 };
+
+/**
+ * Qué más dejó listo el flujo además de las páginas: la campaña y la secuencia (borradores que no se envían) y
+ * las ofertas complementarias (con precio propuesto o aprobado: nada se usa sin aprobación).
+ */
+function ExtrasNote({ flow }: { flow: SalesPageFlowView }) {
+  const { campaign, sequence, complements } = flow;
+  if (!campaign && !sequence && !complements) return null;
+  const variants = campaign ? `${campaign.variants} ${campaign.variants === 1 ? "variante" : "variantes"}` : "";
+  const allApproved = complements && complements.approved === complements.count;
+  return (
+    <>
+      {campaign || sequence ? (
+        <p className="mt-1">
+          {campaign && sequence
+            ? `También están listas la campaña en borrador «${campaign.name}» con ${variants} de anuncio, publicación y email, y una secuencia de seguimiento de ${sequence.messages} mensajes. No tienen presupuesto, no se activan y no se envían solas.`
+            : campaign
+              ? `También está lista la campaña en borrador «${campaign.name}» con ${variants} de anuncio, publicación y email. No tiene presupuesto ni se activa sola.`
+              : `También está lista una secuencia de seguimiento de ${sequence!.messages} mensajes en borrador. No se envía sola.`}
+        </p>
+      ) : null}
+      {complements ? (
+        <p className="mt-1">
+          {allApproved
+            ? `También hay ${complements.count} ofertas complementarias (order bump, upsell y downsell) con sus precios aprobados.`
+            : `También hay ${complements.count} ofertas complementarias (order bump, upsell y downsell) con sus precios propuestos: ninguno se usa sin aprobación.`}
+        </p>
+      ) : null}
+    </>
+  );
+}
 
 /** Flujo anterior a los embudos (una sola página): el paso «Embudo» se omitió y no hay embudo. */
 function isSinglePage(flow: SalesPageFlowView): boolean {
@@ -89,14 +123,12 @@ function StatusPanel({ flow, current, currentTitle, pageProgress }: { flow: Sale
       return (
         <Notice tone="green" title={count ? `Embudo creado en borrador · ${count} ${count === 1 ? "página" : "páginas"}` : "Embudo creado en borrador"}>
           Sus páginas están redactadas y ordenadas como pasos del embudo, pero sus botones aún no tienen enlace. Antes de solicitar la publicación: pon el enlace de cada botón (incluido el de pago), confirma los valores estimados por la IA y revisa los avisos. Los agentes no publican.
-          {flow.campaign ? (
-            <p className="mt-1">
-              También está lista la campaña en borrador «{flow.campaign.name}» con {flow.campaign.variants} {flow.campaign.variants === 1 ? "variante" : "variantes"} de anuncio, publicación y email. No tiene presupuesto ni se activa sola.
-            </p>
-          ) : null}
-          <div className="mt-3 flex flex-wrap gap-2">
+          <ExtrasNote flow={flow} />
+          <div className="mt-3 flex flex-wrap gap-2 max-sm:flex-col max-sm:[&>.btn]:w-full">
             <LinkButton href={`/embudos/${flow.funnelId}`} className="no-underline!">Abrir el embudo</LinkButton>
             {flow.campaign ? <LinkButton variant="secondary" href={`/campanas/${flow.campaign.id}`} className="no-underline!">Revisar la campaña</LinkButton> : null}
+            {flow.sequence ? <LinkButton variant="secondary" href={`/productos/${flow.productId}/seguimiento?secuencia=${flow.sequence.id}`} className="no-underline!">Revisar la secuencia</LinkButton> : null}
+            {flow.complements ? <LinkButton variant="secondary" href={`/ofertas/${flow.complements.offerId}#complementarias`} className="no-underline!">Revisar las ofertas complementarias</LinkButton> : null}
           </div>
         </Notice>
       );
@@ -104,11 +136,14 @@ function StatusPanel({ flow, current, currentTitle, pageProgress }: { flow: Sale
     return (
       <Notice tone="green" title="Página creada en borrador">
         Revisa los avisos y los textos marcados como IA simulada antes de solicitar su publicación. Los agentes no publican.
+        <ExtrasNote flow={flow} />
         {flow.salesPageId ? (
-          <div className="mt-3 flex flex-wrap gap-2">
+          <div className="mt-3 flex flex-wrap gap-2 max-sm:flex-col max-sm:[&>.btn]:w-full">
             <LinkButton href={`/paginas/${flow.salesPageId}`} className="no-underline!">Abrir la página en el editor</LinkButton>
             <LinkButton variant="secondary" href={`/vista-previa/paginas/${flow.salesPageId}`} target="_blank" className="no-underline!">Vista completa ↗</LinkButton>
             {flow.campaign ? <LinkButton variant="secondary" href={`/campanas/${flow.campaign.id}`} className="no-underline!">Revisar la campaña</LinkButton> : null}
+            {flow.sequence ? <LinkButton variant="secondary" href={`/productos/${flow.productId}/seguimiento?secuencia=${flow.sequence.id}`} className="no-underline!">Revisar la secuencia</LinkButton> : null}
+            {flow.complements ? <LinkButton variant="secondary" href={`/ofertas/${flow.complements.offerId}#complementarias`} className="no-underline!">Revisar las ofertas complementarias</LinkButton> : null}
           </div>
         ) : null}
       </Notice>
@@ -323,6 +358,22 @@ export default async function SalesPageFlowPage({ params, searchParams }: {
                 </>
               ) : stepOf(flow, "campaign").status === "SKIPPED" ? "No incluida en este flujo" : "Se creará en el paso Campaña"}
             </Detail>
+            <Detail term="Seguimiento">
+              {flow.sequence ? (
+                <>
+                  <Link className="font-medium text-brand-700 hover:underline" href={`/productos/${flow.productId}/seguimiento?secuencia=${flow.sequence.id}`}>Secuencia en borrador</Link>
+                  <span className="text-slate-500"> · {flow.sequence.messages} mensajes</span>
+                </>
+              ) : stepOf(flow, "sequence").status === "SKIPPED" ? "No incluida en este flujo" : "Se creará en el paso Seguimiento"}
+            </Detail>
+            <Detail term="Ofertas complementarias">
+              {flow.complements ? (
+                <>
+                  <Link className="font-medium text-brand-700 hover:underline" href={`/ofertas/${flow.complements.offerId}#complementarias`}>{flow.complements.count} en la ficha de la oferta</Link>
+                  <span className="text-slate-500"> · {flow.complements.approved} {flow.complements.approved === 1 ? "aprobada" : "aprobadas"} · {flow.complements.pending} {flow.complements.pending === 1 ? "pendiente" : "pendientes"}</span>
+                </>
+              ) : stepOf(flow, "extras").status === "SKIPPED" ? "No incluidas en este flujo" : "Se crearán en el paso Ofertas complementarias"}
+            </Detail>
             <Detail term="Proveedor de IA">{provider}</Detail>
             <Detail term="Iniciado">{formatDateTime(flow.createdAt)}</Detail>
             <Detail term="Terminado">{flow.finishedAt ? formatDateTime(flow.finishedAt) : "—"}</Detail>
@@ -351,6 +402,7 @@ function FunnelPagesCard({ pages }: { pages: FlowPageView[] }) {
                   <Badge dot tone="gray">{label("salesPageStatus", p.status)}</Badge>
                   <SimulatedBadge simulated={p.simulated} />
                 </div>
+                {p.kind === "DOWNSELL" ? <p className="mt-1 text-xs/5 text-slate-600">Solo si rechazan el upsell</p> : null}
               </div>
             </div>
             <div className="flex shrink-0 gap-2 max-sm:pl-9 max-sm:[&>.btn]:flex-1">

@@ -5,7 +5,7 @@ import { SalesPageView } from "@/components/sales-page-view";
 import { label } from "@/lib/labels";
 import { NotFoundError } from "@/server/errors";
 import { THEMES } from "@/server/modules/sales-pages/design";
-import { funnelStepsOf, getSalesPage, pagePublishProblems } from "@/server/modules/sales-pages/service";
+import { funnelStepsOf, getSalesPage, pagePublishProblems, pageViewOffer } from "@/server/modules/sales-pages/service";
 import { requireTenant } from "@/server/tenancy";
 
 // Vista completa de una página (también en borrador), a pantalla completa y sin el menú de la app.
@@ -20,10 +20,8 @@ export default async function FullPreviewPage({ params }: { params: Promise<{ id
     if (error instanceof NotFoundError) notFound();
     throw error;
   });
-  const version = page.offer?.currentVersion ?? null;
-  const offer = version
-    ? { price: version.price.toString(), currency: version.currency, terms: version.purchaseConditions, guarantee: version.guarantee, bonuses: (version.addOns ?? "").split("\n").map((l) => l.trim()).filter(Boolean) }
-    : null;
+  // En upsell y downsell, el precio es el aprobado de la oferta complementaria (nunca el de la principal).
+  const offer = pageViewOffer(page);
   const problems = pagePublishProblems(page).length;
   const theme = THEMES[page.design.theme];
 

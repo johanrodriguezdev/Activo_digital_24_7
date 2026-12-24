@@ -3,6 +3,7 @@ import type { SalesPageKind, SectionType } from "@/generated/prisma/enums";
 import { label } from "@/lib/labels";
 import { findUnsupportedClaims } from "@/server/modules/agents/guards";
 import { allowedClaims, type OfferFacts } from "@/server/modules/agents/definitions/shared";
+import { declineLabelProblems } from "@/server/modules/offers/complementary-rules";
 
 /**
  * Contenido de una sección de página de venta. Es texto plano: se renderiza como texto en React
@@ -34,12 +35,16 @@ export const storedContentSchema = z.object({
   agentRunId: z.string().max(64).nullable().default(null),
   /** Afirmaciones que el revisor señaló para comprobar (texto plano). Se borran al editar una persona. */
   reviewWarnings: z.array(z.string().max(300)).max(10).default([]),
+  /** Qué imagen usar y por qué (en español). Material interno: nunca se muestra en la página pública. */
+  imageBrief: z.string().max(500).nullable().default(null),
+  /** Prompt en inglés para el generador de imágenes. Material interno: nunca se muestra en la página pública. */
+  imagePrompt: z.string().max(1500).nullable().default(null),
 });
 
 export type SectionContent = z.infer<typeof storedContentSchema>;
 
 export const EMPTY_CONTENT: SectionContent = {
-  title: null, body: null, items: [], ctaLabel: null, ctaUrl: null, mediaUrl: null, askPhone: false, marketingOptIn: false, simulated: false, needsReview: false, agentRunId: null, reviewWarnings: [],
+  title: null, body: null, items: [], ctaLabel: null, ctaUrl: null, mediaUrl: null, askPhone: false, marketingOptIn: false, simulated: false, needsReview: false, agentRunId: null, reviewWarnings: [], imageBrief: null, imagePrompt: null,
 };
 
 /**
@@ -126,10 +131,54 @@ export function hasPlaceholder(text: string | null): boolean {
   return Boolean(text && PLACEHOLDER_RE.test(text));
 }
 
+/** El texto completo son uno o más marcadores «[…]» (y espacios). */
+export function isPlaceholderOnly(text: string): boolean {
+  return /^(\s*\[[^\]\n]{2,160}\]\s*)+$/.test(text);
+}
+
 /** Secciones con texto redactable por el copywriter (las de imagen y video solo llevan un pie). */
 export const COPY_SECTION_TYPES: readonly SectionType[] = [
   "HERO", "VALUE_PROPOSITION", "BENEFITS", "FEATURES", "DEMO", "FAQ", "PRICING", "TERMS", "CTA", "STEPS", "LEAD_FORM", "GUARANTEE", "BONUSES",
+  "AGITATION", "MECHANISM", "SOCIAL_PROOF", "URGENCY",
 ];
+
+/**
+ * Secciones que solo una persona puede completar (prueba social y urgencia): el diseñador no las activa,
+ * la IA no escribe su texto y no se publican si llevan `agentRunId`.
+ */
+export const HUMAN_ONLY_SECTION_TYPES: readonly SectionType[] = ["SOCIAL_PROOF", "URGENCY"];
+
+/** Texto escrito por una persona: sin ejecución de agente, no simulado y no copiado de otro producto. */
+export function isHumanAuthored(c: SectionContent): boolean {
+  return c.agentRunId === null && !c.simulated && !c.needsReview;
+}
+
+/**
+ * Marcadores de la prueba social: nunca testimonios inventados. Ninguna cadena coincide con las
+ * afirmaciones prohibidas de `guards.ts` (lo comprueba una prueba).
+ */
+export const SOCIAL_PROOF_PLACEHOLDER = {
+  title: "[Titular, p. ej. «Lo que dicen quienes ya lo usan»]",
+  body: "[Consigue opiniones reales: prueba gratuita a cambio de una opinión, mensaje tras la entrega o encuesta posventa. Pide permiso para publicarlas]",
+  items: ["[Cita real de un cliente, con su permiso | Nombre y resultado concreto]", "[Otra cita real | Nombre]"],
+  imageBrief: "Usa fotos o videos reales de clientes, con su permiso. No generes personas que se hagan pasar por clientes.",
+} as const satisfies Pick<SectionContent, "title" | "body" | "items" | "imageBrief">;
+
+/** Nota de la urgencia: no hay ninguna condición de urgencia registrable, así que la IA nunca la redacta. */
+export const URGENCY_NOTE = "[Activa esta sección solo si tienes una urgencia real: fecha de cierre, cupos, stock o bono limitado]";
+
+/** Contenido apto para la página pública: sin `imageBrief` ni `imagePrompt` (material de trabajo interno). */
+export function publicContent(c: SectionContent): SectionContent {
+  return { ...c, imageBrief: null, imagePrompt: null };
+}
+
+/** Nota del paso «copy» del flujo si la prueba social o la urgencia quedan pendientes de una persona; "" si no. */
+export function trustPendingNote(sections: { type: SectionType; enabled: boolean; content: SectionContent }[]): string {
+  const pending = HUMAN_ONLY_SECTION_TYPES.filter((type) => sections.some((s) => s.type === type && (!s.enabled || [s.content.title, s.content.body, ...s.content.items].some(hasPlaceholder))));
+  if (!pending.length) return "";
+  const names = pending.map((type) => (type === "SOCIAL_PROOF" ? "la prueba social" : "la urgencia")).join(" y ");
+  return ` ${names.charAt(0).toUpperCase()}${names.slice(1)} ${pending.length === 1 ? "queda pendiente" : "quedan pendientes"}: actívala${pending.length === 1 ? "" : "s"} solo con datos reales.`;
+}
 
 /** Secciones que dependen de una oferta aprobada (precio, condiciones, garantía y bonos). */
 export const OFFER_SECTION_TYPES: readonly SectionType[] = ["PRICING", "TERMS", "GUARANTEE", "BONUSES"];
@@ -177,8 +226,26 @@ export function mismatchedAmounts(text: string, price: string): string[] {
   return amounts.filter((a) => a.replace(/\D/g, "").length >= 3 && amountInCents(a) !== expected);
 }
 
+/** Páginas de una oferta complementaria: el precio sale de ella, no de la oferta principal. */
+export const COMPLEMENT_PAGE_KINDS: readonly SalesPageKind[] = ["UPSELL", "DOWNSELL"];
+
+export function isComplementPage(kind: SalesPageKind): boolean {
+  return COMPLEMENT_PAGE_KINDS.includes(kind);
+}
+
+/** Oferta complementaria de una página UPSELL o DOWNSELL, ya resumida para las reglas de publicación. */
+export interface PublishComplement {
+  /** Aprobada con precio aprobado (`complementPriceFacts` no es null). */
+  approved: boolean;
+  checkoutUrl: string | null;
+  /** Reglas duras incumplidas con los precios vigentes (complementHardProblems). */
+  hardProblems: string[];
+}
+
 export interface PublishCheckInput {
   kind?: SalesPageKind;
+  /** Solo en UPSELL y DOWNSELL; `offer` es entonces la de `complementPriceFacts`. */
+  complement?: PublishComplement | null;
   sections: { type: SectionType; enabled: boolean; content: SectionContent }[];
   offer: (OfferFacts & { archived: boolean }) | null;
   /** Hay un paso posterior en el embudo (para los botones «#siguiente»). */
@@ -198,8 +265,9 @@ export interface PublishCheckInput {
  * - El precio es el de la oferta aprobada; ningún otro importe en la sección de precio.
  * - Sin garantías, descuentos, testimonios ni certificaciones que no estén registrados en la oferta.
  */
-export function publishProblems({ kind = "SALES", sections, offer, hasNextStep = false, privacyPolicyUrl = null, ogImageUrl = null, productImageIds = [] }: PublishCheckInput): string[] {
+export function publishProblems({ kind = "SALES", complement = null, sections, offer, hasNextStep = false, privacyPolicyUrl = null, ogImageUrl = null, productImageIds = [] }: PublishCheckInput): string[] {
   const problems: string[] = [];
+  if (isComplementPage(kind)) problems.push(...complementPublishProblems(sections, complement, hasNextStep));
   if (kind === "SALES" && !offer) problems.push("Vincula una oferta con una versión aprobada: el precio y las condiciones salen de ella.");
   if (offer?.archived) problems.push("La oferta vinculada está archivada.");
 
@@ -225,7 +293,7 @@ export function publishProblems({ kind = "SALES", sections, offer, hasNextStep =
     if (c.ctaUrl === NEXT_STEP_LINK && !hasNextStep) problems.push(`El botón de ${name} lleva al siguiente paso, pero la página no tiene un paso posterior en un embudo.`);
     if ([c.title, c.body, c.ctaLabel, ...c.items].some(hasPlaceholder)) problems.push(`La sección ${name} tiene texto de plantilla sin completar (entre corchetes).`);
     const hasText = Boolean(c.title || c.body || c.items.length);
-    const autoFilled = s.type === "PRICING" || s.type === "LEAD_FORM" || (s.type === "TERMS" && Boolean(offer?.terms))
+    const autoFilled = s.type === "PRICING" || s.type === "LEAD_FORM" || s.type === "DECLINE" || (s.type === "TERMS" && Boolean(offer?.terms))
       || (s.type === "GUARANTEE" && Boolean(offer?.guarantee)) || (s.type === "BONUSES" && Boolean(offer?.bonuses.length));
     const imageId = productImageId(c.mediaUrl);
     if (imageId && !productImageIds.includes(imageId)) problems.push(`La sección ${name} usa una imagen que ya no está en el producto: elige otra.`);
@@ -238,6 +306,9 @@ export function publishProblems({ kind = "SALES", sections, offer, hasNextStep =
     if (s.type === "GUARANTEE" && offer && !offer.guarantee) problems.push("La sección de garantía solo se publica si la oferta aprobada registra una garantía.");
     if (s.type === "BONUSES" && offer && !offer.bonuses.length) problems.push("La sección de bonos solo se publica si la oferta aprobada registra complementos.");
     if (s.type === "FAQ" && parseFaq(c.items).some((f) => !f.answer)) problems.push("Cada pregunta frecuente necesita respuesta (formato «Pregunta | Respuesta»).");
+    // Prueba social y urgencia: solo texto escrito por una persona (la IA nunca inventa testimonios ni urgencia).
+    if (s.type === "SOCIAL_PROOF" && c.agentRunId) problems.push("La sección «Prueba social» la redactó la IA: solo se publica con testimonios reales escritos por una persona.");
+    if (s.type === "URGENCY" && c.agentRunId) problems.push("La sección «Urgencia» la redactó la IA: solo se publica con una urgencia real escrita por una persona.");
   }
 
   if (offer) {
@@ -248,15 +319,45 @@ export function publishProblems({ kind = "SALES", sections, offer, hasNextStep =
     }
   }
 
-  const texts = enabled.flatMap((s) => [s.content.title, s.content.body, ...s.content.items, s.content.ctaLabel].filter((t): t is string => Boolean(t)));
-  problems.push(...findUnsupportedClaims(texts, allowedClaims(offer)));
+  // Exención acotada: en una prueba social activa escrita por una persona puede aparecer «testimonio»
+  // (son testimonios reales). El resto de afirmaciones de esa sección y cualquier otra sección siguen igual.
+  const sectionTexts = (s: (typeof enabled)[number]) => [s.content.title, s.content.body, ...s.content.items, s.content.ctaLabel].filter((t): t is string => Boolean(t));
+  const exempt = (s: (typeof enabled)[number]) => s.type === "SOCIAL_PROOF" && isHumanAuthored(s.content);
+  const allowed = allowedClaims(offer);
+  problems.push(...findUnsupportedClaims(enabled.filter((s) => !exempt(s)).flatMap(sectionTexts), allowed));
+  const humanProof = enabled.filter(exempt).flatMap(sectionTexts);
+  if (humanProof.length) problems.push(...findUnsupportedClaims(humanProof, [...allowed, "testimonio"]));
   return [...new Set(problems)];
 }
 
 /**
- * Motivo por el que el copywriter no puede redactar una página, sin interpretar mensajes de error:
- * una página de venta necesita una oferta con versión aprobada. Devuelve null si puede redactarse.
+ * Reglas propias de las páginas de upsell y downsell: oferta complementaria aprobada (el precio solo se publica
+ * cuando una persona lo aprueba), botón «Sí, lo quiero» con el enlace https de la oferta complementaria y un
+ * rechazo neutro activo que lleve al siguiente paso del embudo.
  */
-export function salesPageCopyBlocker(page: { kind: SalesPageKind; offer: { currentVersionId: string | null } | null }): "missing_approved_offer" | null {
+function complementPublishProblems(sections: PublishCheckInput["sections"], complement: PublishComplement | null, hasNextStep: boolean): string[] {
+  const problems: string[] = [];
+  if (!complement?.approved) problems.push("Aprueba la oferta complementaria: el precio solo se publica cuando una persona lo aprueba.");
+  const pricing = sections.find((s) => s.enabled && s.type === "PRICING");
+  const url = pricing?.content.ctaUrl ?? null;
+  if (!pricing || !pricing.content.ctaLabel || !url || !/^https:\/\/[^\s]+$/i.test(url) || url !== complement?.checkoutUrl) {
+    problems.push("El botón «Sí, lo quiero» de la sección de precio necesita el enlace de pago o de pedido (https) de la oferta complementaria.");
+  }
+  const decline = sections.find((s) => s.enabled && s.type === "DECLINE");
+  if (!decline || decline.content.ctaUrl !== NEXT_STEP_LINK || !hasNextStep) {
+    problems.push("La página necesita el rechazo «No, gracias» activo, que lleve al siguiente paso del embudo.");
+  }
+  if (decline) problems.push(...declineLabelProblems(decline.content.ctaLabel));
+  if (complement) problems.push(...complement.hardProblems);
+  return problems;
+}
+
+/**
+ * Motivo por el que el copywriter no puede redactar una página, sin interpretar mensajes de error:
+ * una página de venta necesita una oferta con versión aprobada, y las de upsell y downsell las redacta el
+ * estratega de ofertas complementarias. Devuelve null si puede redactarse.
+ */
+export function salesPageCopyBlocker(page: { kind: SalesPageKind; offer: { currentVersionId: string | null } | null }): "missing_approved_offer" | "complement_page" | null {
+  if (isComplementPage(page.kind)) return "complement_page";
   return page.kind === "SALES" && !page.offer?.currentVersionId ? "missing_approved_offer" : null;
 }

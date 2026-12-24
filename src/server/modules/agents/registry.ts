@@ -1,12 +1,15 @@
 import { campaignAssistant } from "./definitions/marketing";
 import { copywriter, offerStrategist } from "./definitions/offers";
+import { offerComplements } from "./definitions/offer-complements";
 import { pageDesigner } from "./definitions/page-design";
 import { claimsReviewer } from "./definitions/claims-review";
 import { funnelPlanner } from "./definitions/funnel-plan";
 import { marketResearcher, opportunityAnalyst } from "./definitions/research";
 import { resultsAnalyst } from "./definitions/analytics";
 import { followupAssistant, salesAssistant } from "./definitions/sales";
+import { followupSequence } from "./definitions/followup-sequence";
 import { leadQualifier } from "./definitions/lead-qualifier";
+import { productScout } from "./definitions/product-scout";
 import type { AgentDefinition, AgentKey } from "./types";
 
 /** Agentes que llaman a un modelo. El coordinador no está aquí: ejecuta flujos fijos de estos agentes. */
@@ -14,6 +17,7 @@ export const AGENTS = {
   "market-researcher": marketResearcher,
   "opportunity-analyst": opportunityAnalyst,
   "offer-strategist": offerStrategist,
+  "offer-complements": offerComplements,
   copywriter,
   "funnel-planner": funnelPlanner,
   "page-designer": pageDesigner,
@@ -22,7 +26,9 @@ export const AGENTS = {
   "lead-qualifier": leadQualifier,
   "sales-assistant": salesAssistant,
   "followup-assistant": followupAssistant,
+  "followup-sequence": followupSequence,
   "results-analyst": resultsAnalyst,
+  "product-scout": productScout,
 } as const;
 
 export type ModelAgentKey = keyof typeof AGENTS;

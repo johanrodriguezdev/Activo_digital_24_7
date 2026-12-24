@@ -82,7 +82,8 @@ describe("cálculos de rentabilidad", () => {
 });
 
 async function setup() {
-  const owner = await createTestTenant();
+  // Aprobación manual: el modo dueño único se prueba en sole-owner-mode.test.ts
+  const owner = await createTestTenant("OWNER", { soleOwnerMode: false });
   const product = await createProduct(owner, { name: "Curso", type: "DIGITAL", currency: "COP", price: "200000", unitCost: "20000", otherUnitCosts: "5000" });
   const offer = await createOffer(owner, { name: "Lanzamiento", productId: product.id, valueProposition: "x", customerSegment: "y", price: "180000", currency: "COP" });
   const approval = await submitOfferForApproval(owner, offer.id);

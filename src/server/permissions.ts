@@ -48,6 +48,11 @@ export function assertCan(ctx: TenantContext, permission: Permission): void {
   if (!can(ctx, permission)) throw new ForbiddenError();
 }
 
+/** Permiso del rol, sin tener en cuenta el tipo de actor (para la regla del dueño único). */
+export function roleHas(role: MemberRole, permission: Permission): boolean {
+  return ROLE_PERMISSIONS[role].has(permission);
+}
+
 /**
  * Niveles de riesgo (docs/SECURITY_MODEL.md):
  * 1 = bajo (borradores, cálculos), 2 = efecto externo limitado, 3 = financiero / alto impacto.
@@ -59,6 +64,8 @@ export const ACTION_RISK = {
   "record.update": 2,
   "followup.send": 2,
   "content.publish": 2,
+  // Importar un candidato del catálogo como producto: solo una persona (o el modo dueño único).
+  "catalog.import": 2,
   "offer.publish": 2,
   "offer.approve": 3,
   "price.changePublished": 3,
@@ -73,7 +80,11 @@ export function riskOf(action: RiskAction): 1 | 2 | 3 {
   return ACTION_RISK[action];
 }
 
-/** Los agentes solo ejecutan acciones de nivel 1 de forma autónoma. */
+/**
+ * Los agentes solo ejecutan acciones de nivel 1 de forma autónoma. En modo dueño único, la aprobación
+ * automática la concede la regla del dueño (sole-owner:v1, en approvals/requests.ts) en nombre del dueño,
+ * nunca el agente: esta comprobación no cambia.
+ */
 export function assertAgentMayPerform(ctx: TenantContext, action: RiskAction): void {
   if (ctx.actorType === "AGENT" && riskOf(action) > 1) {
     throw new ForbiddenError(`Un agente no puede ejecutar "${action}" (nivel de riesgo ${riskOf(action)}) sin intervención humana.`);

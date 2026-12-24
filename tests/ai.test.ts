@@ -87,6 +87,7 @@ describe("proveedor simulado y reglas de agentes", () => {
       "market-researcher": { topic: "Café de especialidad", sources: [{ title: "Informe", excerpt: "..." }] },
       "opportunity-analyst": { topic: "Café", findings: [{ kind: "FACT", category: "DEMAND", statement: "x", confidence: "LOW" }] },
       "offer-strategist": { product: { name: "Café", type: "PHYSICAL", price: "30000", currency: "COP" } },
+      "offer-complements": { product: { name: "Café", type: "PHYSICAL", price: "30000", currency: "COP" }, offer: { name: "Café", headline: "Café", price: "30000", currency: "COP", purchaseConditions: null } },
       copywriter: { product: { name: "Café", type: "PHYSICAL", price: "30000", currency: "COP" }, sections: ["HERO", "PRICING", "TERMS"] },
       "page-designer": { product: { name: "Café", type: "PHYSICAL", price: "30000", currency: "COP", sourcing: "DROPSHIPPING" }, offer: { headline: "Café", price: "30000", currency: "COP" } },
       "funnel-planner": { product: { name: "Asesoría", type: "SERVICE", price: "200000", currency: "COP" }, offer: { headline: "Asesoría", price: "200000", currency: "COP" } },
@@ -94,8 +95,14 @@ describe("proveedor simulado y reglas de agentes", () => {
       "campaign-assistant": { campaign: { name: "Lanzamiento Café", objective: "Ventas", channel: "META" }, offer: { headline: "Café", price: "30000", currency: "COP" }, kinds: ["AD"] },
       "sales-assistant": { offer: { headline: "Café", price: "30000", currency: "COP" }, conversation: [{ role: "CUSTOMER", content: "¿Cuánto cuesta?" }] },
       "followup-assistant": { contactName: "Ana", stage: "CONTACTED", lastInteractions: [], allowedChannels: [] },
+      "followup-sequence": { product: { name: "Café", type: "PHYSICAL", price: "30000", currency: "COP" }, offer: { headline: "Café", price: "30000", currency: "COP" }, cashOnDelivery: true, allowedChannels: ["WHATSAPP", "EMAIL"], preferredChannel: "WHATSAPP" },
       "lead-qualifier": QUALIFIER_INPUT,
       "results-analyst": { period: "2026-10", currency: "COP", metrics: [{ key: "revenue", label: "Ingresos", value: "100", origin: "REAL" }, { key: "cac", label: "CAC", value: null, origin: "REAL" }] },
+      "product-scout": {
+        candidate: { name: "Organizador de cables", description: "Evita que los cables se caigan.", category: null, supplierName: null, imageCount: 0, currency: "COP", supplierCost: "12000.00", suggestedPrice: "49900.00", stock: 250 },
+        computed: { unitMargin: null, marginRatioPct: null, marginPoints: 0, stockPoints: 10, marginNegative: false, missing: ["envío", "demanda"] },
+        assumptions: { shippingCost: { value: null, label: "supuesto" }, returnRatePct: { value: null, label: "supuesto" }, returnCost: { value: null, label: "supuesto" } },
+      },
     };
     for (const [key, agent] of Object.entries(AGENTS)) {
       const input = agent.inputSchema.parse(inputs[key as keyof typeof AGENTS]);
@@ -223,6 +230,7 @@ describe("proveedor simulado y reglas de agentes", () => {
     }
     // normalize descarta secciones no pedidas, preguntas sin respuesta y estimaciones de secciones fuera de la salida.
     const fixed = agent.normalize!({
+      brief: output.brief,
       sections: [...output.sections, { ...output.sections[0]!, type: "PRICING" }, { ...output.sections[1]!, items: ["Sin respuesta", "¿Envío? | Sí."] }],
       estimates: [{ sectionType: "PRICING", value: "x", reason: "y" }, { sectionType: "FAQ", value: " 3 días ", reason: " r " }],
     }, input);

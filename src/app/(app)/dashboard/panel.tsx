@@ -3,6 +3,7 @@ import {
   ArrowRight,
   BadgeCheck,
   CalendarClock,
+  CircleCheck,
   Flame,
   Inbox,
   MessageSquareWarning,
@@ -74,26 +75,53 @@ export interface Counter {
   attention: boolean;
 }
 
-/** Contadores en una fila compacta: los que están a 0 quedan en gris, sin ocupar una tarjeta grande. */
+/**
+ * Lo que requiere atención. Solo los contadores con valor ocupan una tarjeta; los que están a 0 se
+ * resumen en una línea «Al día» con enlaces. Si todo está a 0, queda una sola línea de confirmación.
+ */
 export function CounterRow({ counters }: { counters: Counter[] }) {
+  const active = counters.filter((c) => c.value > 0);
+  // Solo los pendientes pueden estar «al día»; un recuento informativo a 0 (p. ej. prospectos abiertos) no se lista.
+  const clear = counters.filter((c) => c.value === 0 && c.attention);
+  if (active.length === 0) {
+    return (
+      <p className="surface flex items-start gap-2.5 px-4 py-3 text-sm/6 text-slate-600">
+        <CircleCheck aria-hidden className="mt-1 h-4 w-4 shrink-0 text-emerald-600" strokeWidth={ICON_STROKE} />
+        <span>
+          <span className="font-medium text-slate-900">Nada urgente ahora mismo.</span> Sin prospectos calientes, mensajes por enviar, aprobaciones, conversaciones escaladas ni seguimientos vencidos.
+        </span>
+      </p>
+    );
+  }
   return (
-    <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
-      {counters.map((c) => {
-        const flagged = c.attention && c.value > 0;
-        return (
+    <div className="flex flex-col gap-2.5">
+      <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
+        {active.map((c) => (
           <li key={c.href + c.label}>
-            <Link href={c.href} className="surface group flex h-full items-center gap-3 px-3.5 py-2.5 transition-shadow hover:shadow-card-hover">
-              <span className={cx("text-xl/7 font-light tracking-[-0.02em] tabular-nums", c.value === 0 ? "text-slate-400" : "text-slate-900")}>{formatNumber(c.value)}</span>
+            <Link href={c.href} className="surface group flex h-full flex-col gap-1 px-3.5 py-3 transition-shadow hover:shadow-card-hover">
+              <span className="text-2xl/7 font-semibold tracking-[-0.02em] text-slate-900 tabular-nums">{formatNumber(c.value)}</span>
               <span className="flex min-w-0 items-start gap-1.5 text-xs/4 text-slate-600 group-hover:text-slate-900">
-                {flagged ? <span aria-hidden className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" /> : null}
+                {c.attention ? <span aria-hidden className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-500" /> : null}
                 {c.label}
-                {flagged ? <span className="sr-only"> (requiere atención)</span> : null}
+                {c.attention ? <span className="sr-only"> (requiere atención)</span> : null}
               </span>
             </Link>
           </li>
-        );
-      })}
-    </ul>
+        ))}
+      </ul>
+      {clear.length ? (
+        <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 px-1 text-[13px]/5 text-slate-500">
+          <CircleCheck aria-hidden className="h-3.5 w-3.5 shrink-0 text-emerald-600" strokeWidth={ICON_STROKE} />
+          <span>Al día:</span>
+          {clear.map((c, i) => (
+            <span key={c.href + c.label}>
+              <Link href={c.href} className="rounded-sm underline-offset-2 hover:text-slate-900 hover:underline">{c.label.toLowerCase()}</Link>
+              {i < clear.length - 1 ? "," : "."}
+            </span>
+          ))}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -147,7 +175,7 @@ export function WorkQueueCard({ hotLeads, hotLeadCount, items, total, emptyActio
     >
       {rows.length === 0 ? (
         <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed border-slate-200 px-4 py-5 sm:flex-row sm:items-center">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-brand-600">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
             <Inbox className="h-4 w-4" strokeWidth={ICON_STROKE} aria-hidden />
           </span>
           <div className="min-w-0 flex-1">
@@ -165,7 +193,7 @@ export function WorkQueueCard({ hotLeads, hotLeadCount, items, total, emptyActio
             return (
               <li key={r.id}>
                 <Link href={r.href} className="group flex items-start gap-3 rounded-lg px-2 py-2.5 transition-colors hover:bg-slate-50">
-                  <span className={cx("mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md", r.urgent ? "bg-amber-50 text-amber-700" : "bg-brand-50 text-brand-700")}>
+                  <span className={cx("mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md", r.urgent ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-600")}>
                     <Icon className="h-4 w-4" strokeWidth={ICON_STROKE} aria-hidden />
                   </span>
                   <span className="min-w-0 flex-1">
@@ -191,7 +219,7 @@ function Figure({ label, value, hint }: { label: string; value: string; hint?: s
   return (
     <div className="min-w-0">
       <dt className="text-xs/5 text-slate-500">{label}</dt>
-      <dd className="text-lg/7 font-light tracking-[-0.01em] text-slate-900 tabular-nums [overflow-wrap:anywhere]">{value}</dd>
+      <dd className="text-lg/7 font-semibold tracking-[-0.01em] text-slate-900 tabular-nums [overflow-wrap:anywhere]">{value}</dd>
       {hint ? <dd className="text-xs/5 text-slate-500">{hint}</dd> : null}
     </div>
   );
@@ -217,7 +245,7 @@ export function SalesCard({ currencies, activity, publishedPages, ai, canWrite }
     >
       <div className="flex flex-col gap-5">
         <div>
-          <h3 className="mb-2 text-xs font-medium tracking-wide text-slate-500 uppercase">Ventas</h3>
+          <h3 className="mb-2 text-[13px]/5 font-medium text-slate-500">Ventas</h3>
           {currencies.length === 0 ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-[13px]/5 text-slate-600">Sin pedidos reales en el mes.</p>
@@ -239,7 +267,7 @@ export function SalesCard({ currencies, activity, publishedPages, ai, canWrite }
         </div>
 
         <div className="border-t border-slate-100 pt-4">
-          <h3 className="mb-2 text-xs font-medium tracking-wide text-slate-500 uppercase">Páginas publicadas</h3>
+          <h3 className="mb-2 text-[13px]/5 font-medium text-slate-500">Páginas publicadas</h3>
           {publishedPages === 0 ? (
             <p className="text-[13px]/5 text-slate-600">Ninguna publicada: las visitas y registros aparecerán cuando publiques un embudo.</p>
           ) : (
@@ -264,7 +292,7 @@ export function SalesCard({ currencies, activity, publishedPages, ai, canWrite }
 
         {ai.calls > 0 ? (
           <div className="border-t border-slate-100 pt-4">
-            <h3 className="mb-1 text-xs font-medium tracking-wide text-slate-500 uppercase">Uso de IA (USD)</h3>
+            <h3 className="mb-1 text-[13px]/5 font-medium text-slate-500">Uso de IA (USD)</h3>
             <p className="text-[13px]/5 text-slate-600">
               {formatNumber(ai.calls)} llamada(s){ai.simulatedCalls ? `, ${formatNumber(ai.simulatedCalls)} simulada(s)` : ""}. Coste conocido: <span className="font-medium text-slate-900 tabular-nums">{formatUsd(ai.knownCostUsd, 2)}</span>
               {ai.unknownCostCalls ? <span className="text-amber-700">; {formatNumber(ai.unknownCostCalls)} sin tarifa (coste desconocido)</span> : null}.

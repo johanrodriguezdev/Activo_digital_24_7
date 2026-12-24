@@ -4,23 +4,24 @@ import { ActionForm, CheckboxField, FormActions, FormSection, SubmitButton, Text
 import { Card, DescriptionList, Notice, PageHeader } from "@/components/ui";
 import { formatNumber, formatUsd } from "@/lib/format";
 import { getAiStatus } from "@/server/modules/agents/service";
-import { getOrganization } from "@/server/modules/organizations/service";
+import { getOrganization, getSoleOwnerSettings } from "@/server/modules/organizations/service";
 import { can } from "@/server/permissions";
 import { requireTenant } from "@/server/tenancy";
 import { AiStatusCard } from "../agentes/ai-status";
 import { updateSettingsAction } from "./actions";
 import { AdminTabs } from "./admin-tabs";
+import { SoleOwnerCard } from "./sole-owner-card";
 
 export const metadata: Metadata = { title: "Administración" };
 
 export default async function AdminPage() {
   const tenant = await requireTenant();
-  const [org, aiStatus] = await Promise.all([getOrganization(tenant), getAiStatus(tenant)]);
+  const [org, aiStatus, soleOwner] = await Promise.all([getOrganization(tenant), getAiStatus(tenant), getSoleOwnerSettings(tenant)]);
   const manage = can(tenant, "settings:manage");
 
   return (
     <>
-      <PageHeader tabs={<AdminTabs />} icon={Settings} title="Administración" description="Configuración de la organización, límites de IA y políticas de publicación." />
+      <PageHeader tabs={<AdminTabs />} icon={Settings} title="Administración" description="Configuración de la organización, límites de IA, políticas de publicación y modo dueño único." />
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <Card title="Organización y límites" icon={Building2}>
           {manage ? (
@@ -69,6 +70,7 @@ export default async function AdminPage() {
             </>
           )}
         </Card>
+        <SoleOwnerCard settings={soleOwner} manage={manage} />
         <AiStatusCard status={aiStatus} />
       </div>
     </>
