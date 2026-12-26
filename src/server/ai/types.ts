@@ -53,11 +53,19 @@ export class AiProviderError extends Error {
     message: string,
     /** Tokens consumidos aunque la llamada fallara (p. ej. salida truncada), si se conocen. */
     readonly usage?: { inputTokens: number; outputTokens: number },
+    /** Respuesta con formato inválido y sus problemas: permite pedir al modelo que la corrija. */
+    readonly invalid?: { text: string; problems: string[] },
   ) {
     super(message);
     this.name = "AiProviderError";
     this.retryable = RETRYABLE.has(code);
   }
+}
+
+/** Error de formato con los campos que fallan (ruta y motivo de Zod, sin el contenido de la respuesta). */
+export function invalidOutputError(error: z.ZodError, text: string, usage: { inputTokens: number; outputTokens: number }): AiProviderError {
+  const problems = error.issues.slice(0, 8).map((i) => `${i.path.join(".") || "respuesta"}: ${i.message}`.slice(0, 300));
+  return new AiProviderError("INVALID_OUTPUT", `La respuesta del modelo no cumple el esquema esperado (${problems.slice(0, 3).join("; ")}).`, usage, { text, problems });
 }
 
 export interface AiProvider {

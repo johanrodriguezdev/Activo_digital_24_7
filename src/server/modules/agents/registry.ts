@@ -10,6 +10,9 @@ import { followupAssistant, salesAssistant } from "./definitions/sales";
 import { followupSequence } from "./definitions/followup-sequence";
 import { leadQualifier } from "./definitions/lead-qualifier";
 import { productScout } from "./definitions/product-scout";
+import { commandCoordinator } from "./definitions/command-coordinator";
+import { launchResearcher } from "./definitions/launch-researcher";
+import { vslWriter } from "./definitions/vsl-writer";
 import type { AgentDefinition, AgentKey } from "./types";
 
 /** Agentes que llaman a un modelo. El coordinador no está aquí: ejecuta flujos fijos de estos agentes. */
@@ -29,6 +32,9 @@ export const AGENTS = {
   "followup-sequence": followupSequence,
   "results-analyst": resultsAnalyst,
   "product-scout": productScout,
+  "launch-researcher": launchResearcher,
+  "vsl-writer": vslWriter,
+  "command-coordinator": commandCoordinator,
 } as const;
 
 export type ModelAgentKey = keyof typeof AGENTS;

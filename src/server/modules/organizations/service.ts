@@ -114,6 +114,17 @@ export async function updateOrganizationSettings(ctx: TenantContext, input: unkn
   return org;
 }
 
+/** Guarda solo la política de privacidad (lo pide el Centro de mando al publicar). */
+export async function setPrivacyPolicyUrl(ctx: TenantContext, raw: unknown) {
+  assertCan(ctx, "settings:manage");
+  const { privacyPolicyUrl } = parseInput(organizationSettingsSchema.pick({ privacyPolicyUrl: true }), raw);
+  await db.$transaction(async (tx) => {
+    const before = await tx.organization.findUniqueOrThrow({ where: { id: ctx.organizationId }, select: { privacyPolicyUrl: true } });
+    await tx.organization.update({ where: { id: ctx.organizationId }, data: { privacyPolicyUrl } });
+    await audit(ctx, { action: "organization.updateSettings", entityType: "Organization", entityId: ctx.organizationId, riskLevel: 2, metadata: { before, after: { privacyPolicyUrl } } }, tx);
+  });
+}
+
 // --- Modo dueño único ---
 
 // Formulario propio (no se amplía updateOrganizationSettings): una casilla ausente vale false y

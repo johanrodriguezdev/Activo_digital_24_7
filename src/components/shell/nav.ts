@@ -13,6 +13,7 @@ import {
   Receipt,
   Settings,
   ShoppingBag,
+  Sparkles,
   Tag,
   Target,
   TrendingUp,
@@ -22,48 +23,35 @@ import {
 } from "lucide-react";
 
 export type NavItem = { href: string; label: string; icon: LucideIcon };
-export type NavGroup = { title: string; items: NavItem[] };
+export type NavGroup = { title: string; items: NavItem[]; /** Plegado: los agentes lo gestionan y solo se abre para revisar a mano. */ advanced?: boolean };
 
 export const NAVIGATION: NavGroup[] = [
   {
-    title: "General",
+    title: "Tu día a día",
     items: [
+      { href: "/dashboard/command-center", label: "Centro de mando", icon: Sparkles },
       { href: "/dashboard", label: "Panel", icon: LayoutDashboard },
       { href: "/aprobaciones", label: "Aprobaciones", icon: BadgeCheck },
-    ],
-  },
-  {
-    title: "Mercado y oferta",
-    items: [
-      { href: "/investigaciones", label: "Investigaciones", icon: FlaskConical },
       { href: "/productos", label: "Productos", icon: Package },
-      { href: "/proveedores", label: "Proveedores", icon: Truck },
-      { href: "/ofertas", label: "Ofertas", icon: Tag },
-      { href: "/paginas", label: "Páginas de venta", icon: PanelsTopLeft },
       { href: "/embudos", label: "Embudos", icon: Filter },
-      { href: "/campanas", label: "Campañas", icon: Megaphone },
-    ],
-  },
-  {
-    title: "Ventas",
-    items: [
       { href: "/prospectos", label: "Prospectos", icon: Target },
-      { href: "/contactos", label: "Contactos", icon: Users },
-      { href: "/prospectos/tareas", label: "Seguimientos", icon: ListChecks },
-      { href: "/conversaciones", label: "Conversaciones", icon: MessagesSquare },
-    ],
-  },
-  {
-    title: "Finanzas",
-    items: [
       { href: "/pedidos", label: "Pedidos", icon: ShoppingBag },
-      { href: "/gastos", label: "Gastos", icon: Receipt },
       { href: "/analitica", label: "Rentabilidad", icon: TrendingUp },
     ],
   },
   {
-    title: "Operación",
+    title: "Avanzado",
+    advanced: true,
     items: [
+      { href: "/investigaciones", label: "Investigaciones", icon: FlaskConical },
+      { href: "/ofertas", label: "Ofertas", icon: Tag },
+      { href: "/paginas", label: "Páginas de venta", icon: PanelsTopLeft },
+      { href: "/campanas", label: "Campañas", icon: Megaphone },
+      { href: "/contactos", label: "Contactos", icon: Users },
+      { href: "/prospectos/tareas", label: "Seguimientos", icon: ListChecks },
+      { href: "/conversaciones", label: "Conversaciones", icon: MessagesSquare },
+      { href: "/gastos", label: "Gastos", icon: Receipt },
+      { href: "/proveedores", label: "Proveedores", icon: Truck },
       { href: "/agentes", label: "Agentes IA", icon: Bot },
       { href: "/tareas", label: "Tareas automáticas", icon: Workflow },
       { href: "/admin", label: "Administración", icon: Settings },

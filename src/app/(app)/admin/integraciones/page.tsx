@@ -28,7 +28,7 @@ export default async function IntegrationsPage() {
       <div className="mb-6 grid grid-cols-1 gap-6 xl:grid-cols-2">
         <Card icon={Cpu} title="Proveedor de IA">
           <p className="mb-4 text-sm text-slate-700">
-            En uso: <strong className="font-medium text-slate-900">{selection.provider === "mock" ? "Simulado" : `${selection.provider} / ${selection.model}`}</strong>
+            Proveedor global: <strong className="font-medium text-slate-900">{selection.provider === "mock" ? "Simulado" : `${selection.provider} / ${selection.model}`}</strong>
             {selection.requested !== selection.provider ? <> (configurado: {selection.requested})</> : null}
           </p>
           {selection.fallbackReason ? <div className="mb-3"><Notice tone="yellow">Se usa el proveedor simulado. Motivo: {selection.fallbackReason}</Notice></div> : null}
@@ -40,7 +40,7 @@ export default async function IntegrationsPage() {
               </li>
             ))}
           </ul>
-          <p className="mt-3 text-xs/5 text-pretty text-slate-500">Cambia de proveedor con AI_DEFAULT_PROVIDER y AI_DEFAULT_MODEL en .env y reinicia el servidor. Ver docs/AI_PROVIDERS.md.</p>
+          <p className="mt-3 text-xs/5 text-pretty text-slate-500">Este es el proveedor global de .env. Las rutas de Modelos de IA tienen prioridad sobre él. Ver docs/AI_PROVIDERS.md.</p>
         </Card>
         <Card icon={ShieldCheck} title="Qué hace y qué no hace esta versión">
           <ul className="flex list-disc flex-col gap-2 pl-5 text-sm text-pretty text-slate-700 marker:text-brand-300">

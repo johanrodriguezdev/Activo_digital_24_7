@@ -156,6 +156,8 @@ export async function runFlow(ctx: TenantContext, flowKey: FlowKey, rawInput: un
         status,
         error,
         steps: results.length,
+        // El router decide por paso: el flujo es simulado si lo fue alguno de sus pasos.
+        simulated: results.length > 0 ? results.some((r) => r.simulated) : undefined,
         output: { steps: results.map((r) => ({ runId: r.runId, status: r.status })) },
         costUsd: total.costUsd,
         costStatus: total.costStatus,

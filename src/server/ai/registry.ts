@@ -28,6 +28,12 @@ const BASE_URLS: Partial<Record<ProviderId, string>> = {
   openrouter: "https://openrouter.ai/api/v1",
 };
 
+/** Qué falta para poder llamar a un proveedor (nombre de la variable, nunca su valor), o null si está listo. */
+export function missingConfig(id: ProviderId, env: Env = process.env): string | null {
+  const variable = id === "ollama" ? "OLLAMA_BASE_URL" : KEY_VARS[id];
+  return variable && !env[variable]?.trim() ? `Falta ${variable}.` : null;
+}
+
 /**
  * Decide el proveedor a partir del entorno. Sin credenciales (o sin modelo configurado
  * para proveedores donde no fijamos uno por defecto) se usa el proveedor simulado.

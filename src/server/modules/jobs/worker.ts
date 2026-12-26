@@ -26,7 +26,7 @@ async function maintenance(now: Date, log: (m: string) => void) {
   await enqueueSystemJob("system.cleanup", {}, { idempotencyKey: `cleanup:${now.toISOString().slice(0, 10)}` });
 }
 
-/** Bucle del proceso de trabajo: una tarea a la vez. Para más paralelismo, arranca más procesos. */
+/** Bucle del proceso de trabajo: una tarea a la vez. `scripts/worker.mts` arranca varios (WORKER_CONCURRENCY). */
 export async function runWorker({ workerId, once = false, pollMs = 2_000, maintenanceMs = 60_000, signal, log = console.log }: WorkerOptions) {
   let lastMaintenance = 0;
   log(`Proceso de trabajo ${workerId} iniciado${once ? " (una pasada)" : ""}`);

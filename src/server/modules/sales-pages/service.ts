@@ -634,7 +634,7 @@ async function disableUrgency(sections: PageSection[], tx: Tx) {
  * sugerida de cada sección (vacía: null). La urgencia nunca se redacta: si está activa y no la escribió
  * una persona, se desactiva con la nota «Activa esta sección solo si tienes una urgencia real…».
  */
-export async function generateWithCopywriter(ctx: TenantContext, pageId: string, options: { tone?: string | null; deps?: RunnerDeps } = {}) {
+export async function generateWithCopywriter(ctx: TenantContext, pageId: string, options: { tone?: string | null; feedback?: string | null; deps?: RunnerDeps } = {}) {
   assertCan(ctx, "data:write");
   const page = await getSalesPage(ctx, pageId);
   if (page.status === "PUBLISHED" || page.status === "ARCHIVED") throw new PolicyError("Solo se redactan páginas en borrador.");
@@ -704,6 +704,7 @@ export async function generateWithCopywriter(ctx: TenantContext, pageId: string,
     pageKind: page.kind,
     sections: [...new Set(enabled.map((s) => s.type))],
     tone: options.tone ?? null,
+    feedback: options.feedback ?? null,
     funnel,
     // Color de marca para la paleta de los prompts de imagen (el producto no registra colores).
     accent: page.design.accent ?? null,

@@ -37,9 +37,9 @@ export async function onboardingSteps(ctx: TenantContext) {
   ]);
   return [
     { key: "privacy", done: Boolean(organization?.privacyPolicyUrl), label: "Indica tu política de privacidad", detail: "Obligatoria para publicar formularios.", href: "/admin" },
-    { key: "product", done: products > 0, label: "Registra un producto", detail: "Precio, costes y qué incluye.", href: "/productos/nuevo" },
-    { key: "offer", done: approvedOffers > 0, label: "Crea y aprueba una oferta", detail: "Precio y condiciones que mostrarán las páginas.", href: "/ofertas/nueva" },
-    { key: "publish", done: publishedPages > 0, label: "Lanza un embudo y publícalo", detail: "Desde la ficha del producto: «Lanzar embudo».", href: "/productos" },
+    { key: "product", done: products > 0, label: "Registra un producto", detail: "Cuéntalo en el Centro de mando y los agentes lo crean.", href: "/dashboard/command-center" },
+    { key: "offer", done: approvedOffers > 0, label: "Crea y aprueba una oferta", detail: "La preparan los agentes con tu precio.", href: "/dashboard/command-center" },
+    { key: "publish", done: publishedPages > 0, label: "Lanza un embudo y publícalo", detail: "Los agentes lo construyen y tú lo apruebas.", href: "/dashboard/command-center" },
     { key: "contact", done: webContacts > 0, label: "Prueba el formulario de tu página", detail: "Usa «Probar embudo»: el registro queda como dato de prueba.", href: "/embudos" },
     { key: "sale", done: realSales > 0, label: "Registra tu primera venta real", detail: "Cuando alguien pague, regístrala como pedido confirmado.", href: "/pedidos/nuevo" },
   ];

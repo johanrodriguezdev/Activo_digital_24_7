@@ -4,10 +4,10 @@ import path from "node:path";
 import type { FileStorage, StoredFile } from "../types";
 
 /**
- * Claves admitidas: las genera siempre el servidor (`org/<id>/products/<id>/<uuid>.<ext>`).
+ * Claves admitidas: las genera siempre el servidor (`org/<id>/products/<id>/<uuid>.<ext>` y `org/<id>/media/<uuid>.<ext>`).
  * Segmentos alfanuméricos, UUID y extensión de la lista blanca: sin «..», barras invertidas ni rutas absolutas.
  */
-const KEY_PATTERN = /^org\/[A-Za-z0-9]{1,64}\/products\/[A-Za-z0-9]{1,64}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$/;
+const KEY_PATTERN = /^org\/[A-Za-z0-9]{1,64}\/(?:products\/[A-Za-z0-9]{1,64}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:jpg|png|webp)|media\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(?:jpg|png|webp|mp4))$/;
 
 export class StorageKeyError extends Error {
   constructor() {

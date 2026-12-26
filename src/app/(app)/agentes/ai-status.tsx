@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Cpu } from "lucide-react";
 import { Card, Notice, Stat } from "@/components/ui";
 import { formatNumber, formatPercent, formatUsd } from "@/lib/format";
+import { label } from "@/lib/labels";
 import type { getAiStatus } from "@/server/modules/agents/service";
 
 /** Tarjeta de estado del proveedor de IA y del presupuesto mensual. */
@@ -13,14 +14,22 @@ export function AiStatusCard({ status }: { status: Awaited<ReturnType<typeof get
         <div className="mb-4">
           <Notice tone="yellow" title="Modo simulado">
             Las respuestas de los agentes son simuladas y no provienen de un modelo real.
-            {selection.fallbackReason ? ` Motivo: ${selection.fallbackReason}` : " Configura AI_DEFAULT_PROVIDER y su clave en .env (ver docs/AI_PROVIDERS.md)."}
+            {selection.fallbackReason ? ` Motivo: ${selection.fallbackReason}` : <> Asigna un modelo en <Link href="/admin/modelos" className="underline">Administración › Modelos de IA</Link>.</>}
           </Notice>
         </div>
-      ) : !status.pricing && selection.provider !== "ollama" ? (
+      ) : status.simulatedClasses.length > 0 ? (
         <div className="mb-4">
-          <Notice tone="red" title="Falta la tarifa del modelo">
-            No hay tarifa registrada para {selection.provider}/{selection.model}; los agentes no se ejecutarán hasta registrarla en{" "}
-            <Link href="/admin/precios" className="underline">Administración › Tarifas de IA</Link>.
+          <Notice tone="yellow" title="Parte de las tareas son simuladas">
+            Sin modelo real: {status.simulatedClasses.map((c) => label("aiTaskClass", c)).join(", ")}. Asígnalo en{" "}
+            <Link href="/admin/modelos" className="underline">Administración › Modelos de IA</Link>.
+          </Notice>
+        </div>
+      ) : null}
+      {status.blocked.length > 0 ? (
+        <div className="mb-4">
+          <Notice tone="red" title="Hay tareas sin ningún modelo listo">
+            {status.blocked.map((b) => `${label("aiTaskClass", b.taskClass)}: ${b.problem}`).join(" ")} Revísalo en{" "}
+            <Link href="/admin/modelos" className="underline">Administración › Modelos de IA</Link>.
           </Notice>
         </div>
       ) : null}
@@ -32,7 +41,7 @@ export function AiStatusCard({ status }: { status: Awaited<ReturnType<typeof get
       {/* La rejilla depende del ancho de la tarjeta, no de la ventana: en media columna quedan 2×2. */}
       <div className="@container">
         <div className="grid grid-cols-2 gap-3 @xl:grid-cols-4">
-          <Stat label="Proveedor" value={selection.provider === "mock" ? "Simulado" : selection.provider} hint={selection.provider === "mock" ? undefined : selection.model} />
+          <Stat label="Proveedor" value={status.simulated ? "Simulado" : [...new Set(status.models.map((m) => m.provider))].join(", ") || "Sin modelo listo"} hint={status.models.map((m) => m.model).join(", ") || undefined} />
           <Stat
             label="Gasto del mes"
             value={formatUsd(month.spentUsd, 4)}

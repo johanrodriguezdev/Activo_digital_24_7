@@ -16,6 +16,9 @@ export type AgentKey =
   | "followup-sequence"
   | "results-analyst"
   | "product-scout"
+  | "launch-researcher"
+  | "vsl-writer"
+  | "command-coordinator"
   | "task-coordinator";
 
 /**

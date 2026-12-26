@@ -38,6 +38,15 @@ export function findUrgency(texts: string[]): string[] {
 /** Recompensas (cupones, regalos, porcentajes) que solo existen si la empresa las registra. */
 export const REWARD_PATTERN = /cup[oó]n|c[oó]digo\s+(?:promocional|de\s+descuento)|recompensa|gratis|regalo|\d+\s?%/i;
 
+/** Fragmento del primer texto que incumple un patrón, para que la persona o el modelo sepan qué corregir. */
+export function offendingExcerpt(texts: string[], pattern: RegExp): string {
+  for (const text of texts) {
+    const at = text.search(pattern);
+    if (at >= 0) return ` (en «${text.slice(Math.max(0, at - 40), at + 60).trim()}»)`;
+  }
+  return "";
+}
+
 /** Un valor estimado nunca puede ser un precio, una condición comercial ni una prueba social. */
 export const FORBIDDEN_ESTIMATE = /\d[\d.,]*\s*(?:%|usd|eur|cop|mxn|\$|€)|[$€]\s*\d|precio|descuento|oferta especial|garant|bono|regalo|testimoni|opini|reseñ|certific|clientes|resultado|ventas/i;
 

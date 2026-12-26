@@ -4,6 +4,39 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+### Añadido (2026-12-26, Centro de mando y equipo de agentes)
+- **Centro de mando** (`/dashboard/command-center`): escribes lo que quieres vender y el coordinador propone un plan. Al pulsar «Empezar», los agentes investigan, escriben el guion del video, construyen oferta, páginas, anuncios y seguimiento, y revisan los requisitos. Al final hay una vista previa con «Aprobar y publicar» y «Solicitar ajustes».
+- **Motor de flujos** (`workflows/engine.ts`, tarea `workflow.step`): pasos con dependencias, en paralelo cuando son independientes, con reintento, cancelación, revisiones y un tope de gasto por lanzamiento.
+- Agentes `command-coordinator`, `launch-researcher` y `vsl-writer`. El precio nunca lo propone la IA: solo vale el que escribe la persona.
+- **Imágenes y video con Replicate**: cada archivo lo confirma una persona viendo su precio; sin `REPLICATE_API_TOKEN` se simulan. Modelo y precio en Administración › Modelos de IA.
+- JSON de campaña para Meta Ads, siempre en pausa y sin presupuesto.
+- **Piloto automático**: clasifica prospectos y redacta mensajes cada hora, sin enviarlos.
+- `npm run app` arranca la base de datos, la aplicación y los agentes. El proceso de trabajo ejecuta 3 tareas a la vez (`WORKER_CONCURRENCY`).
+
+### Cambiado (2026-12-26)
+- Menú de 8 opciones principales; el resto está en «Avanzado». El panel empieza con «¿Qué hacemos hoy?».
+- El presupuesto mensual de IA cuenta también imágenes y videos.
+- Copywriter v10: aplica los ajustes que pide la persona.
+
+### Corregido (2026-12-26)
+- La secuencia de seguimiento rechazaba plazos que la persona sí había escrito en la ficha del producto.
+- better-auth 1.7.32 y dependencias transitivas. Quedan 4 avisos altos de la herramienta de Prisma, que exigen Prisma 8.
+
+### Corregido (2026-12-26, validación de agentes con DeepSeek real)
+- Una respuesta con formato inválido se reintenta una vez indicando al modelo qué campo falla; el error final también nombra el campo.
+- Los rechazos de ofertas complementarias y seguimiento citan el fragmento que incumple.
+- Instrucciones más precisas: estratega v3, secuencia de seguimiento v2 (orden exacto de los 5 mensajes) y ofertas complementarias v2 (porcentajes solo en `priceNote`).
+- «negative space … for headline.» seguido de punto ya no se confunde con pedir texto en la imagen.
+- El motivo de una estimación del copywriter se recorta a 200 caracteres en lugar de rechazar la página.
+
+### Añadido (2026-12-24, router de modelos)
+- **Administración › Modelos de IA**: modelo principal y respaldos por tipo de tarea, con el estado real de clave y tarifa. Ver `AI_PROVIDERS.md`, sección 0.
+- Respaldo automático entre proveedores y corrección única de las salidas que incumplen las reglas.
+- El estado de IA de Agentes y Administración refleja las rutas de la organización.
+- Los prompts de imagen aceptan un `--ar` repetido tras «for headline»; pedir texto en la imagen se sigue rechazando.
+- Migración aditiva `20261224120000_llm_router_workflows` (4 enums, 6 tablas y 3 columnas), aplicada en desarrollo. Las tablas de flujos y medios aún no se usan.
+- Next.js 16.5.3 (corrige las vulnerabilidades de la 16.4.2).
+
 ### Añadido (2026-11-09, order bump, upsell y downsell)
 - **Ofertas complementarias** (`ComplementaryOffer`): order bump, upsell y downsell ligados a la oferta principal, con precio en `Decimal(14,2)`, estado (borrador, pendiente, aprobada, archivada) y enlace de pago que solo pone una persona. El precio de la IA es una **propuesta** (`priceProposed`); páginas, texto copiable y publicación solo usan `approvedPrice`, que se fija al aprobar (`offer.approve`, riesgo 3; en modo dueño único lo resuelve el interruptor de ofertas).
 - Reglas por código (`offers/complementary-rules.ts`): bump entre el 10 % y el 30 % del precio principal (aviso para una persona, regla dura para la IA), upsell mayor que el principal, downsell menor que el upsell y distinto (nunca el mismo producto rebajado), rechazo neutro («No, gracias») sin textos que avergüencen.

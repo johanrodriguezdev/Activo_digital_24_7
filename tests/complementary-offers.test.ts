@@ -740,6 +740,8 @@ describe("vuelta 1 de corrección de la fase 4 (D-1 a D-3)", () => {
     for (const scene of [
       "Desk with a laptop, negative space for the headline SALE NOW 50 OFF",
       "Desk with a laptop, empty space for headline: BUY TODAY",
+      "Desk with a laptop, empty space for headline. The caption reads BUY TODAY",
+      "Desk with a laptop, negative space for the headline BUY TODAY --ar 16:9",
       "Desk with a laptop, negative space for the headline and the words BIG SALE",
     ]) {
       expect(imagePromptProblems("FEATURES", `${scene}, ${end}`).join(), scene).toMatch(/pide texto dentro de la imagen/);
@@ -747,7 +749,9 @@ describe("vuelta 1 de corrección de la fase 4 (D-1 a D-3)", () => {
     }
     for (const scene of [
       "Woman at a desk, negative space on the right third for headline, calm mood",
+      "Woman at a desk, negative space on the right third for headline. Soft daylight, calm mood",
       "Woman at a desk, negative space for the headline",
+      "Woman at a desk, negative space on the right third for headline --ar 16:9",
       "Woman at a desk, copy space for text overlay, soft light",
     ]) {
       expect(imagePromptProblems("HERO", `${scene}, ${IMAGE_PROMPT_CLOSING} --ar 16:9`), scene).toEqual([]);

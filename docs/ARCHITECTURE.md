@@ -201,3 +201,17 @@ Ver ADR-009. Resumen:
   - herramientas de desarrollo: 5 altas, por `braces`/`micromatch` en la cadena de `eslint-config-next`. No se despliegan, y no se fuerza la actualización porque rompería ESLint.
 - En las pruebas aparece el aviso de `pg` «client.query() when the client is already executing a query». Viene del adaptador de Prisma; hay que revisarlo antes de pasar a pg 9.
 - Next.js 16 cambió APIs (`proxy.ts`, `params` como promesa). Antes de tocar código de Next, consulta `node_modules/next/dist/docs/` (ver `AGENTS.md`).
+
+### ADR-012 — Router de modelos por clase de tarea (2026-12-24)
+- **Decisión**: el router vive en `src/server/ai/router.ts` y amplía la capa `AiProvider` (ADR-006). Las rutas son datos por organización (`ModelRoute`), no nombres de modelo en el código.
+- **Límites**: `runAgent` sigue siendo el único punto de ejecución; el respaldo respeta el presupuesto, la tarifa obligatoria y el número de intentos. No se usa el respaldo para esquivar el rechazo de un modelo.
+- **Flujos**: los usa el Centro de mando (ADR-013).
+
+### ADR-013 — Centro de mando y motor de lanzamientos (2026-12-26)
+- **Pasos**: `research` → `copy` y `build` a la vez → `media` y `tech` → `review`. La definición es pura (`workflows/definition.ts`) y cada agente de paso vive en su archivo (`workflows/agents/*`), con entrada y salida Zod que valida el motor.
+- **Ejecución**: cada paso es una tarea `workflow.step`; al terminar encola los que quedan libres con una clave de idempotencia. `review` no se ejecuta nunca: lo resuelve una persona.
+- **Constructor**: reutiliza `sales-page-flow`. Si el embudo lo continúa otra tarea o espera una aprobación, el paso queda en espera y `wakeWorkflowForFlow` lo reanuda. Si un paso del embudo falla, se repite solo una vez.
+- **Coordinador**: el modelo elige una acción de una lista cerrada y el código la ejecuta. Crear, gastar y publicar exigen un botón de la persona. «Empezar» aprueba por adelantado la oferta a ese precio.
+- **Gasto**: `TenantContext.spend` lleva el tope del lanzamiento hasta `runAgent`. Dos pasos en paralelo ven el mismo saldo, así que el tope puede rebasarse por el coste de una ejecución.
+- **Conversación**: es un `Workflow` con clave `chat`; al empezar pasa a `launch-product`. La pantalla se actualiza por sondeo cada 3 s.
+- **Medios**: el identificador de Replicate se guarda al crear la predicción para no pagar dos veces; si el proceso muere justo al pedirla, se marca como fallida con coste desconocido.

@@ -1,23 +1,15 @@
 import type { Metadata } from "next";
-import Link from "next/link";
-import { ArrowRight, Package, Rocket, ShoppingBag, UserPlus, type LucideIcon } from "lucide-react";
-import { Card, ICON_STROKE } from "@/components/ui";
+import { Card } from "@/components/ui";
 import { agentDesk, onboardingSteps, pageActivity, workQueue, workspaceOverview } from "@/server/modules/dashboard/service";
 import { aiUsageSummary, financeSummary } from "@/server/modules/finance/summary";
 import { listNotifications } from "@/server/modules/notifications/service";
 import { periodFromParams } from "@/server/pages";
 import { can } from "@/server/permissions";
 import { requireTenant } from "@/server/tenancy";
+import { RequestBox } from "./command-center/request-box";
 import { CounterRow, RouteStrip, SalesCard, WorkQueueCard, type Counter } from "./panel";
 
 export const metadata: Metadata = { title: "Panel" };
-
-const QUICK_ACTIONS: { href: string; label: string; icon: LucideIcon }[] = [
-  { href: "/embudos/nuevo", label: "Lanzar un producto", icon: Rocket },
-  { href: "/productos/nuevo", label: "Nuevo producto", icon: Package },
-  { href: "/contactos/nuevo", label: "Nuevo contacto", icon: UserPlus },
-  { href: "/pedidos/nuevo", label: "Registrar pedido", icon: ShoppingBag },
-];
 
 export default async function DashboardPage() {
   const tenant = await requireTenant();
@@ -49,7 +41,7 @@ export default async function DashboardPage() {
   const emptyAction = !canWrite
     ? null
     : activity.publishedPages === 0
-      ? { href: "/embudos/nuevo", label: "Lanzar un embudo", detail: "Aún no hay páginas publicadas. Lanza un embudo para empezar a captar prospectos; los agentes los clasificarán aquí." }
+      ? { href: "/dashboard/command-center", label: "Pedir un lanzamiento", detail: "Aún no hay páginas publicadas. Cuéntales a los agentes qué quieres vender y ellos preparan todo." }
       : queue.openLeads === 0
         ? { href: "/embudos", label: "Ver embudos", detail: "Tus páginas están publicadas pero no hay prospectos abiertos. Comparte el enlace de tu embudo para atraer visitas." }
         : { href: "/prospectos", label: "Ver prospectos", detail: "Hay prospectos abiertos sin tareas pendientes. Revisa su etapa y registra el siguiente contacto." };
@@ -66,6 +58,8 @@ export default async function DashboardPage() {
         </p>
       </header>
 
+      {canWrite && can(tenant, "ai:run") ? <Card title="¿Qué hacemos hoy?" description="Pídelo con tus palabras: los agentes lo preparan y tú apruebas."><RequestBox rows={2} /></Card> : null}
+
       <RouteStrip steps={steps} canAct={canWrite || nextStep?.key === "privacy"} />
 
       <section aria-labelledby="atencion" className="flex flex-col gap-2.5">
@@ -79,23 +73,6 @@ export default async function DashboardPage() {
         </div>
         <aside className="flex min-w-0 flex-col gap-5">
           <SalesCard currencies={summary.currencies} activity={activity.byOrigin} publishedPages={activity.publishedPages} ai={ai} canWrite={canWrite} />
-          {canWrite ? (
-            <Card title="Atajos">
-              <ul className="-mx-2 -my-1 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1">
-                {QUICK_ACTIONS.map((a) => (
-                  <li key={a.href}>
-                    <Link href={a.href} className="group flex items-center gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-slate-50">
-                      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-slate-100 text-slate-600">
-                        <a.icon className="h-4 w-4" strokeWidth={ICON_STROKE} aria-hidden />
-                      </span>
-                      <span className="min-w-0 flex-1 text-sm text-slate-900">{a.label}</span>
-                      <ArrowRight className="h-4 w-4 shrink-0 text-slate-300 transition-colors group-hover:text-brand-600" aria-hidden />
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </Card>
-          ) : null}
         </aside>
       </div>
     </div>

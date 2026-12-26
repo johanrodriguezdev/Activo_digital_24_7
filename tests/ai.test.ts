@@ -97,6 +97,9 @@ describe("proveedor simulado y reglas de agentes", () => {
       "followup-assistant": { contactName: "Ana", stage: "CONTACTED", lastInteractions: [], allowedChannels: [] },
       "followup-sequence": { product: { name: "Café", type: "PHYSICAL", price: "30000", currency: "COP" }, offer: { headline: "Café", price: "30000", currency: "COP" }, cashOnDelivery: true, allowedChannels: ["WHATSAPP", "EMAIL"], preferredChannel: "WHATSAPP" },
       "lead-qualifier": QUALIFIER_INPUT,
+      "launch-researcher": { product: { name: "Café", type: "PHYSICAL", price: "30000", currency: "COP" }, audience: null },
+      "vsl-writer": { product: { name: "Café", type: "PHYSICAL", price: "30000", currency: "COP" }, research: { audience: "Cafeteros", pains: ["a", "b", "c"], angles: [{ name: "a", message: "a" }, { name: "b", message: "b" }, { name: "c", message: "c" }] }, feedback: null, previous: null },
+      "command-coordinator": { message: "Quiero vender un curso de costura a 120.000", history: [], currency: "COP", products: [], business: { activeLaunches: 0, pendingApprovals: 0, openLeads: 0, hotLeads: 0, publishedPages: 0, paidOrders: 0 } },
       "results-analyst": { period: "2026-10", currency: "COP", metrics: [{ key: "revenue", label: "Ingresos", value: "100", origin: "REAL" }, { key: "cac", label: "CAC", value: null, origin: "REAL" }] },
       "product-scout": {
         candidate: { name: "Organizador de cables", description: "Evita que los cables se caigan.", category: null, supplierName: null, imageCount: 0, currency: "COP", supplierCost: "12000.00", suggestedPrice: "49900.00", stock: 250 },

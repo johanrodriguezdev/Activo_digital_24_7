@@ -7,6 +7,7 @@ import { TabNav } from "@/components/ui";
 const SECTIONS = [
   { href: "/admin", label: "General" },
   { href: "/admin/miembros", label: "Miembros" },
+  { href: "/admin/modelos", label: "Modelos de IA" },
   { href: "/admin/precios", label: "Tarifas de IA" },
   { href: "/admin/integraciones", label: "Integraciones" },
   { href: "/admin/auditoria", label: "Auditoría" },

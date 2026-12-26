@@ -17,7 +17,7 @@ import {
   type FollowupPurpose,
 } from "@/server/modules/followup-sequences/schema";
 import { findUnsupportedClaims } from "../guards";
-import { daysMentioned, FORBIDDEN_ESTIMATE, findUrgency, findUrls, markerProblems, REWARD_PATTERN, stripMarkers } from "../honesty";
+import { daysMentioned, FORBIDDEN_ESTIMATE, findUrgency, findUrls, markerProblems, offendingExcerpt, REWARD_PATTERN, stripMarkers } from "../honesty";
 import { findSensitiveClaims } from "../sensitive-claims";
 import { defineAgent } from "../types";
 import { allowedClaims, BUSINESS_CONTEXT, offerFactsSchema, productDesignFactsSchema } from "./shared";
@@ -50,14 +50,14 @@ export const followupSequence = defineAgent({
     messages: z.array(followupMessageSchema).length(FOLLOWUP_MESSAGES, "La secuencia lleva exactamente 5 mensajes."),
     estimates: z.array(followupEstimateSchema).max(10),
   }),
-  promptVersion: 1,
+  promptVersion: 2,
   systemPrompt: `${BUSINESS_CONTEXT}
 
 ## Tu rol
 Redactas la secuencia de seguimiento posventa de un producto: 5 mensajes que se envían después de la compra para que la persona reciba bien lo que compró, lo use, deje una opinión real y vuelva a comprar o recomiende. Solo produces borradores: la aplicación no envía mensajes y una persona decide a quién y cuándo enviarlos (solo a contactos con consentimiento).
 
 ## Variante según el tipo de producto (product.type)
-- DIGITAL o SERVICE: el foco es la activación, la primera victoria rápida. Los mensajes 1 y 2 son DELIVERY (entrega del acceso, con el marcador ${ACCESS_MARKER} en el mensaje 1) y ACTIVATION (el primer paso concreto que da un resultado pequeño en minutos). Después, más activación o REVIEW, y la secuencia incluye REPURCHASE y REFERRAL.
+- DIGITAL o SERVICE: el foco es la activación, la primera victoria rápida. Los propósitos (purpose) van en este orden: 1 DELIVERY (entrega del acceso, con el marcador ${ACCESS_MARKER}), 2 ACTIVATION (el primer paso concreto que da un resultado pequeño en minutos), 3 ACTIVATION o REVIEW, 4 REPURCHASE (invita a seguir avanzando o a volver a comprar, sin inventar otros productos) y 5 REFERRAL. REPURCHASE y REFERRAL son obligatorios: si pides una opinión, hazlo en el mensaje 3.
 - PHYSICAL: el foco es la confianza durante la espera y el uso correcto. Los propósitos van exactamente en este orden: 1 ORDER_CONFIRMATION (confirmación del pedido), 2 SHIPPING (guía de envío con ${TRACKING_MARKER} y ${CARRIER_MARKER}), 3 DELIVERY (entrega con instrucciones de uso), 4 REVIEW (pide una foto o una reseña real; nunca redactes una reseña ni la cites) y 5 REPURCHASE o REFERRAL.
 - Si cashOnDelivery es true (pago contra entrega): el mensaje 1 es ORDER_CONFIRMATION por WHATSAPP y pide confirmar el pedido y la dirección de entrega, para evitar pedidos que no se reciben.
 
@@ -145,7 +145,7 @@ function variantProblems(output: Output, input: Input): string[] {
     const firstTwo = new Set([m1?.purpose, m2?.purpose]);
     if (!firstTwo.has("DELIVERY") || !firstTwo.has("ACTIVATION")) problems.push("En un producto digital o un servicio, los mensajes 1 y 2 deben ser la entrega del acceso y la activación (la primera victoria rápida).");
     if (m1 && !m1.body.includes(ACCESS_MARKER)) problems.push(`El mensaje 1 debe incluir el marcador ${ACCESS_MARKER}.`);
-    if (!purposes.includes("REPURCHASE") || !purposes.includes("REFERRAL")) problems.push("La secuencia debe incluir un mensaje de recompra y otro de referidos.");
+    if (!purposes.includes("REPURCHASE") || !purposes.includes("REFERRAL")) problems.push("La secuencia debe incluir un mensaje de recompra (purpose REPURCHASE, el 4) y otro de referidos (purpose REFERRAL, el 5).");
   }
   if (input.cashOnDelivery && m1) {
     if (m1.purpose !== "ORDER_CONFIRMATION" || m1.channel !== "WHATSAPP") problems.push("Con pago contra entrega, el mensaje 1 debe ser la confirmación del pedido por WhatsApp.");
@@ -165,14 +165,17 @@ function honestyProblems(output: Output, input: Input): string[] {
     ...markerProblems(texts, "la secuencia"),
   ];
   if (texts.some((t) => REWARD_PATTERN.test(stripMarkers(t)))) {
-    problems.push(`No ofrezcas cupones, regalos, porcentajes ni recompensas que la oferta no registra: usa el marcador ${REFERRAL_MARKER}.`);
+    problems.push(`No ofrezcas cupones, regalos, porcentajes ni recompensas que la oferta no registra${offendingExcerpt(texts.map(stripMarkers), REWARD_PATTERN)}: usa el marcador ${REFERRAL_MARKER}.`);
   }
   const known = new Set<number>([input.product.leadTimeMinDays, input.product.leadTimeMaxDays].filter((d): d is number => typeof d === "number"));
   for (const e of output.estimates) for (const d of daysMentioned(e.value)) known.add(d);
+  // También valen los plazos escritos por la persona en la ficha («respondemos en 2 días hábiles»).
+  for (const text of [input.product.description ?? "", ...input.product.features, ...input.product.benefits]) for (const d of daysMentioned(text)) known.add(d);
   // El nombre del producto no cuenta como plazo («Reto 21 días»).
   const withoutName = (t: string) => (input.product.name.trim() ? t.split(input.product.name).join(" ") : t);
-  if (texts.some((t) => daysMentioned(stripMarkers(withoutName(t))).some((d) => !known.has(d)))) {
-    problems.push(`No escribas plazos en días que no estén registrados en el producto ni declarados en estimates: usa ${DELIVERY_DAY_MARKER} o declara la estimación.`);
+  const unknownDays = [...new Set(texts.flatMap((t) => daysMentioned(stripMarkers(withoutName(t)))).filter((d) => !known.has(d)))];
+  if (unknownDays.length) {
+    problems.push(`No escribas plazos en días (${unknownDays.join(", ")}) que no estén registrados en el producto ni declarados en estimates: usa ${DELIVERY_DAY_MARKER} o declara la estimación.`);
   }
   if (output.estimates.some((e) => FORBIDDEN_ESTIMATE.test(e.value))) {
     problems.push("Solo se pueden estimar datos operativos (plazos), nunca precios, condiciones comerciales, opiniones ni resultados.");

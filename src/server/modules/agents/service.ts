@@ -1,4 +1,5 @@
 import "server-only";
+import { getModelRouting } from "@/server/modules/admin/model-routes";
 import { z } from "zod";
 import type { AgentRunStatus } from "@/generated/prisma/enums";
 import { AgentRunStatus as AgentRunStatusEnum } from "@/generated/prisma/enums";
@@ -119,26 +120,31 @@ export async function getAiStatus(ctx: TenantContext, now = new Date()) {
   assertCan(ctx, "data:read");
   const selection = selectProvider();
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-  const [org, usage, unknownCalls, pricing] = await Promise.all([
+  const [org, usage, unknownCalls, routing] = await Promise.all([
     db.organization.findUniqueOrThrow({
       where: { id: ctx.organizationId },
       select: { aiMonthlyBudgetUsd: true, aiMaxCostPerRunUsd: true, aiRunsPerUserPerHour: true, aiAlertThresholdPct: true },
     }),
     db.aiUsage.aggregate({ where: { organizationId: ctx.organizationId, createdAt: { gte: monthStart } }, _sum: { costUsd: true, inputTokens: true, outputTokens: true }, _count: true }),
     db.aiUsage.count({ where: { organizationId: ctx.organizationId, createdAt: { gte: monthStart }, costStatus: "UNKNOWN" } }),
-    isFreeProvider(selection.provider)
-      ? Promise.resolve(null)
-      : db.modelPricing.findUnique({ where: { organizationId_provider_model: { organizationId: ctx.organizationId, provider: selection.provider, model: selection.model } } }),
+    getModelRouting(ctx),
   ]);
   const spent = dec(usage._sum.costUsd);
+  const active = routing.flatMap((r) => r.active ?? []);
+  const simulatedClasses = routing.filter((r) => r.active?.provider === "mock").map((r) => r.taskClass);
   const budget = evaluateBudget({
     monthSpentUsd: spent, monthlyBudgetUsd: org.aiMonthlyBudgetUsd, userRunsLastHour: 0,
-    runsPerUserPerHour: org.aiRunsPerUserPerHour, alertThresholdPct: org.aiAlertThresholdPct, freeProvider: isFreeProvider(selection.provider),
+    runsPerUserPerHour: org.aiRunsPerUserPerHour, alertThresholdPct: org.aiAlertThresholdPct, freeProvider: active.length > 0 && active.every((a) => isFreeProvider(a.provider)),
   });
   return {
     selection,
-    simulated: selection.provider === "mock",
-    pricing,
+    /** Todas las clases de tarea usan el proveedor simulado. */
+    simulated: simulatedClasses.length === routing.length,
+    /** Clases que siguen en simulado aunque otras usen un modelo real. */
+    simulatedClasses,
+    /** Clases sin ningún modelo listo (falta clave o tarifa). */
+    blocked: routing.filter((r) => !r.active).map((r) => ({ taskClass: r.taskClass, problem: r.problem })),
+    models: [...new Map(active.filter((a) => a.provider !== "mock").map((a) => [`${a.provider}/${a.model}`, a])).values()],
     limits: org,
     month: {
       spentUsd: spent.toFixed(6),

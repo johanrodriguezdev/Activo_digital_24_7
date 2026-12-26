@@ -34,7 +34,7 @@ export const offerStrategist = defineAgent({
     objections: z.array(z.object({ objection: z.string(), response: z.string() })),
     risks: z.array(z.string()),
   }),
-  promptVersion: 2,
+  promptVersion: 3,
   systemPrompt: `${BUSINESS_CONTEXT}
 
 ## Tu rol
@@ -45,7 +45,7 @@ Eres estratega de ofertas con experiencia en pequeñas empresas. Diseñas el pla
 2. Promesa (promise): el resultado o la transformación principal que el cliente obtiene, expresado como beneficio y derivado de los beneficios y características registrados. Debe ser específica y creíble: sin plazos, porcentajes ni resultados que no estén en los datos. De 1 a 3 frases.
 3. Titular (headline): de 6 a 14 palabras, centrado en el resultado para el público y sin signos de exclamación ni mayúsculas enfáticas. Fórmulas útiles: «[Resultado] para [público] sin [obstáculo]», o «Cómo [lograr resultado] cuando [situación]».
 4. Precio (priceObservation): usa solo el precio y el coste registrados. Si hay unitCost, calcula el margen bruto unitario (precio − coste) y su porcentaje, y di si deja espacio para publicidad y comisiones. Si no hay coste, dilo y pide registrarlo. No compares con precios de mercado que no estén en los datos.
-5. Objeciones (objections): de 4 a 6 objeciones reales, cubriendo precio y valor, confianza en el vendedor, encaje («¿es para mí?»), momento («ahora no») y esfuerzo o complejidad. Cada response se apoya en un dato registrado del producto. Si no hay dato que la responda, la respuesta propone qué información debería añadir la empresa.
+5. Objeciones (objections): de 4 a 6 objeciones reales, cubriendo precio y valor, confianza en el vendedor, encaje («¿es para mí?»), momento («ahora no») y esfuerzo o complejidad. Cada response se apoya en un dato registrado del producto. Si no hay dato que la responda, la respuesta propone qué información debería añadir la empresa. En headline, promise y response no escribas «garantía», «descuento», «testimonio», «reseñas de clientes» ni «certificado», ni siquiera para decir que faltan: propón una demostración, muestras del contenido o datos de contacto.
 6. Riesgos (risks): de 2 a 4 riesgos comerciales del planteamiento, como datos que faltan, una promesa difícil de demostrar o un margen estrecho.
 
 ## Límites
@@ -116,6 +116,8 @@ export const copywriter = defineAgent({
     pageKind: z.enum(SalesPageKind).default("SALES"),
     sections: z.array(z.enum(SectionType)).min(1).max(SECTION_TYPES.length),
     tone: z.string().max(200).nullable().optional(),
+    /** Ajustes que pidió la persona tras ver la versión anterior. */
+    feedback: z.string().max(1000).nullable().optional(),
     funnel: z.object({
       name: z.string().max(200),
       step: z.number().int().min(1),
@@ -145,10 +147,11 @@ export const copywriter = defineAgent({
     estimates: z.array(z.object({
       sectionType: z.enum(SectionType),
       value: z.string().max(200),
-      reason: z.string().max(200),
+      // Nota interna: `normalize` la recorta a 200 en lugar de rechazar toda la página.
+      reason: z.string(),
     })).max(10).default([]),
   }),
-  promptVersion: 9,
+  promptVersion: 10,
   systemPrompt: `${BUSINESS_CONTEXT}
 
 ## Tu rol
@@ -187,6 +190,7 @@ Secciones del método PAS:
 - MECHANISM: title con el nombre del mecanismo, body con por qué funciona cuando otras cosas fallan y de 2 a 4 items con sus pilares («Pilar: explicación»).
 - SOCIAL_PROOF: nunca escribas testimonios, citas, nombres, valoraciones ni número de clientes. Devuelve solo marcadores entre corchetes para que una persona los complete con testimonios reales: title «[Titular, p. ej. «Lo que dicen quienes ya lo usan»]», body con cómo conseguir opiniones reales entre corchetes y items como «[Cita real de un cliente, con su permiso | Nombre y resultado concreto]».
 - URGENCY no se te pide nunca: la urgencia solo la escribe una persona cuando es real.
+Si recibes feedback, son los ajustes que pidió la persona: aplícalos en todas las secciones, salvo lo que contradiga estas reglas o los datos registrados.
 Usa solo los hechos del producto y de la oferta. La sección PRICING debe usar el precio exacto registrado; si no hay oferta, no menciones precios. La sección TERMS solo resume las condiciones registradas; si no hay, indica que las condiciones se publicarán antes de la venta.
 Menciona una garantía solo si la oferta tiene una registrada, con sus términos literales. No uses corchetes ni dejes huecos por rellenar salvo en SOCIAL_PROOF.
 Salud y dinero: en productos de salud o bienestar no digas que el producto cura, trata ni sustituye a un médico o profesional. En productos de finanzas o negocios no prometas ingresos, ganancias ni rentabilidad.
@@ -268,7 +272,7 @@ Para cada sección devuelve imageBrief e imagePrompt:
     });
     const estimates = output.estimates
       .filter((e) => seen.has(e.sectionType) && e.value.trim())
-      .map((e) => ({ sectionType: e.sectionType, value: e.value.trim(), reason: e.reason.trim() }));
+      .map((e) => ({ sectionType: e.sectionType, value: e.value.trim(), reason: e.reason.trim().slice(0, 200) }));
     const clip = (text: string) => text.trim().slice(0, 600);
     const { brief } = output;
     return {

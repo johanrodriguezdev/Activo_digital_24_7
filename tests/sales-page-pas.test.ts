@@ -195,7 +195,7 @@ describe("copywriter v8 (CA-14 a CA-17, CA-20)", () => {
   });
 
   it("versión 9 con el método PAS, el español neutro y las reglas de salud y finanzas", () => {
-    expect(copywriter.promptVersion).toBe(9);
+    expect(copywriter.promptVersion).toBe(10);
     for (const text of ["avatar", "agitation", "mechanism", "bigPromise", "por qué funciona cuando otras cosas fallan", "Español neutro latinoamericano", "celular", "un verbo de acción más el resultado", "cura", "ingresos", "no text, no letters, no logos, no watermark"]) {
       expect(copywriter.systemPrompt, text).toContain(text);
     }

@@ -278,7 +278,8 @@ export interface FlowAutoLaunch {
 export async function startSalesPageFlow(
   ctx: TenantContext,
   raw: unknown,
-  opts: { autoLaunch?: FlowAutoLaunch } = {},
+  /** `enqueue: false`: lo ejecuta el Centro de mando dentro de su propio paso. */
+  opts: { autoLaunch?: FlowAutoLaunch; enqueue?: boolean } = {},
 ): Promise<{ flowId: string; existing: boolean; productId: string }> {
   assertCan(ctx, "data:write");
   assertCan(ctx, "ai:run");
@@ -319,7 +320,7 @@ export async function startSalesPageFlow(
     await audit(ctx, { action: "sales_page_flow.start", entityType: "SalesPageFlow", entityId: created.id, riskLevel: 1, metadata }, tx);
     return { flow: created, existing: false };
   });
-  if (!existing) await enqueueFlowJob(ctx, flow.id, "start");
+  if (!existing && opts.enqueue !== false) await enqueueFlowJob(ctx, flow.id, "start");
   return { flowId: flow.id, existing, productId };
 }
 

@@ -529,6 +529,12 @@ model Organization {
   catalogCandidates    CatalogCandidate[]
   followUpSequences    FollowUpSequence[]
   complementaryOffers  ComplementaryOffer[]
+  modelRoutes          ModelRoute[]
+  mediaPricings        MediaPricing[]
+  workflows            Workflow[]
+  workflowSteps        WorkflowStep[]
+  workflowEvents       WorkflowEvent[]
+  mediaAssets          MediaAsset[]
 }
 
 model Membership {
@@ -656,6 +662,8 @@ model Product {
   complementaryOffers ComplementaryOffer[]
   // Candidato de Descubrir del que se importó (relación virtual: la columna está en CatalogCandidate).
   catalogCandidate    CatalogCandidate?
+
+  workflows Workflow[]
 
   @@index([organizationId, status])
   @@index([organizationId, name])
@@ -986,6 +994,9 @@ model AgentRun {
   durationMs      Int?
   usages          AiUsage[]
 
+  workflowStepId String?
+  workflowStep   WorkflowStep? @relation(fields: [workflowStepId], references: [id], onDelete: SetNull)
+
   @@index([organizationId, startedAt])
   @@index([organizationId, agentKey])
   @@index([organizationId, triggeredById, startedAt])
@@ -1011,6 +1022,10 @@ model AiUsage {
   errorCode       String?
   attempt         Int          @default(1)
   createdAt       DateTime     @default(now())
+
+  taskClass    AiTaskClass?
+  // «proveedor/modelo» que falló justo antes, si este intento es un respaldo.
+  fallbackFrom String?
 
   @@index([organizationId, createdAt])
 }
@@ -1753,4 +1768,172 @@ model CatalogCandidate {
   @@unique([organizationId, source, externalId])
   @@index([organizationId, status])
   @@index([organizationId, verdict])
+}
+
+// --- Router de modelos y flujos de trabajo ---
+
+enum AiTaskClass {
+  BULK_TEXT
+  REASONING
+  COPY
+  IMAGE
+  VIDEO
+}
+
+enum MediaUnit {
+  IMAGE
+  SECOND
+  RUN
+}
+
+enum WorkflowStatus {
+  PENDING
+  RUNNING
+  WAITING_APPROVAL
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum WorkflowStepStatus {
+  PENDING
+  RUNNING
+  WAITING_APPROVAL
+  COMPLETED
+  FAILED
+  SKIPPED
+  CANCELLED
+}
+
+// Orden de proveedores por clase de tarea: prioridad 0 = principal, 1..n = respaldo.
+model ModelRoute {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  taskClass      AiTaskClass
+  priority       Int
+  provider       String
+  model          String
+  enabled        Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([organizationId, taskClass, priority])
+}
+
+// Tarifa por imagen, segundo o ejecución. La registra una persona, con fecha y fuente.
+model MediaPricing {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  provider       String
+  model          String
+  unit           MediaUnit
+  pricePerUnit   Decimal      @db.Decimal(12, 6)
+  verifiedAt     DateTime
+  sourceUrl      String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([organizationId, provider, model])
+}
+
+model Workflow {
+  id                String          @id @default(cuid())
+  organizationId    String
+  organization      Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  definitionKey     String
+  definitionVersion Int
+  goal              String
+  input             Json
+  status            WorkflowStatus  @default(PENDING)
+  // Tope de gasto de IA autorizado por la persona al lanzarlo.
+  budgetUsd         Decimal         @db.Decimal(12, 6)
+  simulated         Boolean         @default(false)
+  dataOrigin        DataOrigin      @default(REAL)
+  productId         String?
+  product           Product?        @relation(fields: [productId], references: [id], onDelete: SetNull)
+  error             String?
+  correlationId     String
+  createdById       String?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  finishedAt        DateTime?
+  steps             WorkflowStep[]
+  events            WorkflowEvent[]
+  mediaAssets       MediaAsset[]
+
+  @@index([organizationId, status])
+  @@index([organizationId, createdAt])
+}
+
+model WorkflowStep {
+  id             String             @id @default(cuid())
+  organizationId String
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workflowId     String
+  workflow       Workflow           @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  key            String
+  // Sube con cada «Solicitar ajustes»; las revisiones anteriores se conservan.
+  revision       Int                @default(1)
+  dependsOn      String[]
+  status         WorkflowStepStatus @default(PENDING)
+  // Validados con los esquemas Zod del agente.
+  input          Json?
+  output         Json?
+  feedback       String?
+  error          String?
+  jobId          String?
+  startedAt      DateTime?
+  finishedAt     DateTime?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  agentRuns      AgentRun[]
+  mediaAssets    MediaAsset[]
+
+  @@unique([workflowId, key, revision])
+  @@index([organizationId, status])
+}
+
+// Registro en vivo del Command Center: se lee con «id mayor que el último visto».
+model WorkflowEvent {
+  id             Int          @id @default(autoincrement())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workflowId     String
+  workflow       Workflow     @relation(fields: [workflowId], references: [id], onDelete: Cascade)
+  stepKey        String?
+  type           String
+  message        String
+  createdAt      DateTime     @default(now())
+
+  @@index([workflowId, id])
+}
+
+// Imagen o video generado. externalId permite retomar la espera sin volver a pagar.
+model MediaAsset {
+  id             String        @id @default(cuid())
+  organizationId String
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workflowId     String?
+  workflow       Workflow?     @relation(fields: [workflowId], references: [id], onDelete: SetNull)
+  workflowStepId String?
+  workflowStep   WorkflowStep? @relation(fields: [workflowStepId], references: [id], onDelete: SetNull)
+  taskClass      AiTaskClass
+  status         JobStatus     @default(PENDING)
+  provider       String
+  model          String
+  externalId     String?
+  prompt         String
+  storageKey     String?
+  units          Decimal?      @db.Decimal(12, 3)
+  costUsd        Decimal?      @db.Decimal(12, 6)
+  costStatus     CostStatus    @default(UNKNOWN)
+  simulated      Boolean       @default(false)
+  error          String?
+  createdAt      DateTime      @default(now())
+  finishedAt     DateTime?
+
+  @@unique([provider, externalId])
+  @@index([organizationId, createdAt])
 }

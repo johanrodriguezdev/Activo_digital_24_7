@@ -36,14 +36,17 @@ const QUOTES = /["“”«»]/;
 export const TEXT_REQUEST = /\bwith (?:the )?words?\b|\btext (?:saying|that says|reading)\b|\bthat says\b|\bsaying\b|\bheadline\b|\bcaption\b|\blogo of\b|\blettering\b|\btitle text\b|\btypography\b|\b(?:sign|label|banner) reading\b/i;
 /**
  * Espacio libre para el titular que recomienda la skill («negative space on the right third for headline»): no
- * pide texto. Solo cuenta si la cláusula termina ahí (coma o fin): «… for the headline SALE NOW 50 OFF» no se
+ * pide texto. Solo cuenta si la cláusula termina ahí (coma, punto o fin): «… for the headline SALE NOW 50 OFF» no se
  * descuenta y se rechaza por «headline» (D-2 de la fase 4).
  */
-const FREE_SPACE = /\b(?:negative|empty|free|copy)\s+space\b[^,]*?\bfor (?:the |a )?(?:headline|title|copy|text)(?:\s+(?:text|copy|overlay|placement))?(?=\s*(?:,|$))/gi;
+const FREE_SPACE = /\b(?:negative|empty|free|copy)\s+space\b[^,]*?\bfor (?:the |a )?(?:headline|title|copy|text)(?:\s+(?:text|copy|overlay|placement))?(?=\s*(?:[,.;]|$))/gi;
+
+/** «--ar 16:9» repetido por el modelo antes del cierre: es un parámetro, no parte de la frase. */
+const TRAILING_RATIO = /[,\s]*--ar\s+\d{1,2}:\d{1,2}[,\s]*$/i;
 
 /** La petición de texto encontrada en la escena (sin el cierre obligatorio ni el espacio libre), o null. */
 function textRequestIn(prompt: string): string | null {
-  const scene = prompt.replace(IMAGE_PROMPT_END, " ").replace(/no text, no letters, no logos, no watermark/gi, " ").replace(FREE_SPACE, " ");
+  const scene = prompt.replace(IMAGE_PROMPT_END, " ").replace(/no text, no letters, no logos, no watermark/gi, " ").replace(TRAILING_RATIO, "").replace(FREE_SPACE, " ");
   return TEXT_REQUEST.exec(scene)?.[0] ?? null;
 }
 

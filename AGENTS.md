@@ -27,6 +27,7 @@ AI Revenue OS es un monolito modular con Next.js 16, Prisma 7 y PostgreSQL. La i
 - `src/app/**` contiene páginas y Server Actions. Nunca usa Prisma directamente: llama a servicios de `src/server/modules/*`.
 - Cada servicio recibe un `TenantContext`, filtra por `organizationId`, valida con Zod (`parseInput`), comprueba permisos (`assertCan`) y audita las escrituras en la misma transacción (`audit(ctx, …, tx)`).
 - Las solicitudes de aprobación se crean con `requestApproval(ctx, input, tx, { handler })`; la política del dueño único (`organizations/sole-owner-policy.ts`) decide si se resuelven en la misma transacción.
+- El Centro de mando (`command-center/service.ts`) y el motor (`workflows/engine.ts`) coordinan a los agentes; cada agente de paso está en `workflows/agents/` (ADR-013).
 - Flujo de una Server Action: `requireTenant()` → `runAction(formData, fn)` → `formToObject` → `revalidatePath`.
 - Particularidades de Next 16:
   - El middleware está en `src/proxy.ts`.
@@ -40,6 +41,7 @@ AI Revenue OS es un monolito modular con Next.js 16, Prisma 7 y PostgreSQL. La i
 
 ```bash
 npm run typecheck && npx eslint src tests scripts prisma && npx vitest run   # antes de cerrar cualquier cambio
+npm run app                # base de datos, aplicación y agentes a la vez
 npm run build
 npm run worker -- --once
 ```
@@ -51,3 +53,11 @@ Los scripts de prueba manual se ejecutan con `NODE_OPTIONS="--conditions=react-s
 1. Registra el tipo en `src/server/modules/jobs/registry.ts`, con payload Zod, permiso y valores por defecto.
 2. Añade una prueba en `tests/jobs.test.ts`.
 3. No hay ejecución de código arbitrario: solo pueden ejecutarse los tipos del catálogo.
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

@@ -1,5 +1,22 @@
 # Proveedores de IA
 
+## 0. Rutas por tipo de tarea (router)
+
+En **Administración → Modelos de IA** una persona asigna, para cada tipo de tarea, un modelo principal y hasta dos respaldos (`ModelRoute`). Código: `src/server/ai/router.ts`. Cada agente pertenece a una clase (`agents/task-class.ts`):
+
+| Clase | Agentes |
+|---|---|
+| `BULK_TEXT` | investigador, diseñador de página, clasificador de compradores, buscador de productos |
+| `REASONING` | oportunidades, estratega, ofertas complementarias, embudo, revisor de afirmaciones, resultados |
+| `COPY` | copywriter, campañas, asistente de ventas, seguimiento y secuencias |
+
+- Una clase **sin rutas** usa el proveedor global de `.env` (sección 1).
+- Cada ruta de pago necesita su clave y su tarifa; si le falta alguna, se salta. Si ninguna sirve, la ejecución falla con el motivo: **nunca se sustituye por datos simulados**.
+- **Respaldo**: ante límite de uso, tiempo agotado, caída, credenciales, solicitud inválida o salida no válida o truncada. **No** ante un rechazo de contenido (`REFUSAL`).
+- Los intentos del agente se reparten entre las rutas, así que su tiempo máximo no crece. `AiUsage` guarda `taskClass` y `fallbackFrom`.
+- **Corrección**: si una salida real incumple las reglas de negocio, el modelo recibe los motivos y la rehace una vez, dentro de los mismos límites de intentos y gasto. La nueva salida pasa por la misma validación.
+- DeepSeek se llama con el razonamiento desactivado (`thinking: disabled`), porque gastaría los tokens de la respuesta. Su precio cambia por franja horaria: registra la tarifa de hora punta para no subestimar el gasto.
+
 ## 1. Cómo se elige el proveedor
 
 Se elige con dos variables de `.env`, que el servidor lee al arrancar:

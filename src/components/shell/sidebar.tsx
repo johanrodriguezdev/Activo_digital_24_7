@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
-import { Check, ChevronsUpDown, Menu, PanelLeftClose, X } from "lucide-react";
+import { Check, ChevronDown, ChevronsUpDown, Menu, PanelLeftClose, X } from "lucide-react";
 import clsx from "clsx";
 import { initials } from "@/lib/initials";
 import { BrandMark } from "./brand-mark";
@@ -93,15 +93,23 @@ function OrganizationSwitcher({ organization, roleLabel, organizations, collapse
 function NavLinks({ collapsed, onNavigate }: { collapsed: boolean; onNavigate?: () => void }) {
   const pathname = usePathname();
   const current = activeHref(pathname);
+  // Abierto si la página actual está dentro, salvo que la persona lo haya plegado o desplegado.
+  const [advanced, setAdvanced] = useState<boolean | null>(null);
+  const showAdvanced = advanced ?? NAVIGATION.some((g) => g.advanced && g.items.some((i) => i.href === current));
   return (
     <nav aria-label="Navegación principal" className="flex flex-col">
       {NAVIGATION.map((group, index) => (
         // Cada grupo va separado del anterior por una línea a todo el ancho.
         <div key={group.title} className={clsx(collapsed ? "-mx-2 px-2" : "-mx-3 px-3", index > 0 && "mt-4")}>
-          {collapsed ? null : (
+          {collapsed ? null : group.advanced ? (
+            <button type="button" aria-expanded={showAdvanced} aria-controls="nav-avanzado" onClick={() => setAdvanced(!showAdvanced)} className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-xs/5 font-medium text-slate-600 hover:bg-slate-200/50 hover:text-slate-900">
+              {group.title}
+              <ChevronDown className={clsx("h-4 w-4 text-slate-400 transition-transform", showAdvanced && "rotate-180")} strokeWidth={1.75} aria-hidden />
+            </button>
+          ) : (
             <p className="px-2.5 pb-1 text-xs/5 font-medium text-slate-500">{group.title}</p>
           )}
-          <ul className="flex flex-col gap-px">
+          <ul id={group.advanced ? "nav-avanzado" : undefined} hidden={group.advanced && !collapsed && !showAdvanced} className={clsx("flex-col gap-px", group.advanced && !collapsed && !showAdvanced ? "hidden" : "flex")}>
             {group.items.map((item) => {
               const active = item.href === current;
               const Icon = item.icon;

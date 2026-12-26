@@ -175,6 +175,8 @@ describe("agente followup-sequence: nada inventado (CA-11, CA-12)", () => {
   it("rechaza un plazo en días que el producto no registra y acepta los registrados o declarados", () => {
     const invented = change(physical, setBody(2, `Tu guía es ${TRACKING_MARKER}. Llega en 3 días.`));
     expect(problems(invented, physical)).toContain("plazos en días");
+    // Escrito por la persona en la ficha del producto: no es inventado.
+    expect(problems(invented, { ...physical, product: { ...physical.product, benefits: ["Entregamos en 3 días hábiles."] } })).not.toContain("plazos en días");
     const registered = inputFor("PHYSICAL", { leadMin: 3, leadMax: 6 });
     expect(agent.check!(change(registered, setBody(2, `Tu guía es ${TRACKING_MARKER}. Llega en 3 a 6 días.`)), registered)).toEqual([]);
     const declared = change(physical, setBody(2, `Tu guía es ${TRACKING_MARKER}. Llega en 3 a 7 días hábiles.`), [{ position: 2, value: "3 a 7 días hábiles", reason: "Plazo habitual de envío nacional." }]);

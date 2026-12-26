@@ -17,7 +17,7 @@ import {
   withRatioClosing,
 } from "@/server/modules/sales-pages/image-prompts";
 import { findUnsupportedClaims } from "../guards";
-import { DISCOUNT_PATTERN, findUrgency, findUrls, REWARD_PATTERN, stripKnownNames } from "../honesty";
+import { DISCOUNT_PATTERN, findUrgency, findUrls, offendingExcerpt, REWARD_PATTERN, stripKnownNames } from "../honesty";
 import { findSensitiveClaims } from "../sensitive-claims";
 import { defineAgent } from "../types";
 import { BUSINESS_CONTEXT, offerFactsSchema, productDesignFactsSchema } from "./shared";
@@ -158,9 +158,9 @@ function honestyProblems(o: OfferComplementsOutput, input: Input): string[] {
     ...findUrls(all),
     ...findSensitiveClaims(all),
   ];
-  if (customer.some((t) => REWARD_PATTERN.test(t))) problems.push("No ofrezcas cupones, regalos, productos gratis ni porcentajes: no están registrados.");
-  if (all.some((t) => BONUS.test(t))) problems.push("No ofrezcas bonos: la oferta no los registra.");
-  if (all.some((t) => DISCOUNT_PATTERN.test(t))) problems.push("No hables de descuentos, rebajas, «más barato», «precio especial» ni la segunda unidad con descuento: describe en qué es más simple o qué añade.");
+  if (customer.some((t) => REWARD_PATTERN.test(t))) problems.push(`No ofrezcas cupones, regalos, productos gratis ni porcentajes: no están registrados${offendingExcerpt(customer, REWARD_PATTERN)}. Los porcentajes sobre el precio solo van en priceNote.`);
+  if (all.some((t) => BONUS.test(t))) problems.push(`No ofrezcas bonos: la oferta no los registra${offendingExcerpt(all, BONUS)}.`);
+  if (all.some((t) => DISCOUNT_PATTERN.test(t))) problems.push(`No hables de descuentos, rebajas, «más barato», «precio especial» ni la segunda unidad con descuento: describe en qué es más simple o qué añade${offendingExcerpt(all, DISCOUNT_PATTERN)}.`);
   if (all.some((t) => BRACKET.test(stripKnownNames(t, names)))) problems.push("No uses corchetes ni textos por completar en las ofertas complementarias.");
   const pricedTexts = [
     o.orderBump.name, o.orderBump.includes, o.orderBump.headline, o.orderBump.valueLine,
@@ -273,7 +273,7 @@ export const offerComplements = defineAgent({
   purpose: "Propone el order bump, el upsell y el downsell de una oferta aprobada, con su precio propuesto, el texto de la casilla del checkout y las dos páginas cortas. Nada se usa hasta que se aprueba.",
   inputSchema,
   outputSchema,
-  promptVersion: 1,
+  promptVersion: 2,
   systemPrompt: `${BUSINESS_CONTEXT}
 
 ## Tu rol
@@ -283,7 +283,7 @@ Eres estratega de ofertas. A partir del producto y de su oferta APROBADA (offer.
 - Order bump: un complemento pequeño que se usa con el producto (no otro producto distinto). Su precio está entre el 10 % y el 30 % del precio principal. Se ofrece como casilla en el checkout: headline (titular corto, hasta 8 palabras) y valueLine (una línea de valor, hasta 20 palabras).
 - Upsell: de mayor valor que la oferta principal (precio mayor que el principal) y el siguiente paso lógico tras comprar.
 - Downsell: se ofrece solo si se rechaza el upsell. Es otra oferta distinta, más simple y de menor precio que el upsell; nunca el mismo producto rebajado. En differsFromUpsell explica en qué es más simple.
-- Precios: proposedPrice es una cadena decimal sin símbolos ni separadores de miles (p. ej. «39000» o «49.90»), en la moneda de la oferta. En priceNote explica por qué ese precio y su relación con el principal. El precio es una propuesta: no lo escribas en ningún otro campo.
+- Precios: proposedPrice es una cadena decimal sin símbolos ni separadores de miles (p. ej. «39000» o «49.90»), en la moneda de la oferta. En priceNote explica por qué ese precio y su relación con el principal. El precio es una propuesta: no lo escribas en ningún otro campo. Tampoco escribas porcentajes fuera de priceNote: en rationale explica por qué complementa al producto, sin hablar del precio.
 
 ## Catálogo por tipo de producto (product.type)
 - DIGITAL: order bump = plantillas, audio, minicurso o taller grabado; upsell = mentoría, comunidad o versión avanzada; downsell = versión básica, o pago en cuotas solo si offer.purchaseConditions ya menciona las cuotas.

@@ -35,6 +35,8 @@ export interface TenantContext {
   role: MemberRole;
   actorType: ActorType;
   agentRunId?: string;
+  /** Paso de un lanzamiento: los agentes comparten su tope de gasto y quedan enlazados a él. */
+  spend?: { workflowId: string; stepId: string; budgetUsd: string };
   correlationId: string;
 }
 

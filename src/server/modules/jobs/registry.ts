@@ -14,8 +14,11 @@ import { SALES_PAGE_FLOW_TIMEOUT_MS } from "@/server/modules/sales-page-flow/bud
 import { runSalesPageFlowStep } from "@/server/modules/sales-page-flow/service";
 import { salesPageCopyBlocker } from "@/server/modules/sales-pages/content";
 import { generateWithCopywriter } from "@/server/modules/sales-pages/service";
+import { generateMediaAsset } from "@/server/modules/media/service";
+import { flowSpendContext, runWorkflowStep, wakeWorkflowForFlow } from "@/server/modules/workflows/engine";
 import type { Permission, TenantContext } from "@/server/permissions";
 import type { CopywriteNote } from "./results";
+import { MEDIA_JOB_TIMEOUT_MS, WORKFLOW_STEP_TIMEOUT_MS } from "./timeouts";
 
 const MISSING_OFFER_REASON = "Página de venta sin oferta aprobada: crea la oferta y pide su aprobación, o usa «Crear embudo con IA» en el producto.";
 
@@ -183,8 +186,33 @@ const salesPageFlow = defineOrgJob({
   // El tiempo se mide desde que empieza el manejador (donde arranca el límite de la tarea), no desde `now`:
   // en un lote, `now` es la hora del reclamo y puede ser anterior.
   async run(ctx, payload, { signal }) {
-    return runSalesPageFlowStep(ctx, payload.flowId, signal, undefined, { startedAt: new Date(), timeoutMs: SALES_PAGE_FLOW_TIMEOUT_MS });
+    const scoped = await flowSpendContext(ctx, payload.flowId);
+    try {
+      return await runSalesPageFlowStep(scoped, payload.flowId, signal, undefined, { startedAt: new Date(), timeoutMs: SALES_PAGE_FLOW_TIMEOUT_MS });
+    } finally {
+      await wakeWorkflowForFlow(ctx, payload.flowId);
+    }
   },
+});
+
+const workflowStep = defineOrgJob({
+  label: "Paso de un lanzamiento",
+  description: "Ejecuta un agente del Centro de mando (investigar, guion, construir, creatividades o técnica) y encola los que dependen de él. Se detiene en la aprobación de la persona.",
+  payload: z.object({ stepId: z.string().trim().min(1).max(64) }),
+  permission: "ai:run",
+  schedulable: false,
+  defaults: { priority: 8, maxAttempts: 2, timeoutMs: WORKFLOW_STEP_TIMEOUT_MS },
+  run: (ctx, payload, { signal }) => runWorkflowStep(ctx, payload.stepId, signal),
+});
+
+const mediaGenerate = defineOrgJob({
+  label: "Generar imagen o video",
+  description: "Genera un archivo que una persona confirmó con su coste a la vista. Si se interrumpe, retoma la espera sin volver a pagar.",
+  payload: z.object({ assetId: z.string().trim().min(1).max(64) }),
+  permission: "ai:run",
+  schedulable: false,
+  defaults: { priority: 6, maxAttempts: 3, timeoutMs: MEDIA_JOB_TIMEOUT_MS },
+  run: (ctx, payload, { signal }) => generateMediaAsset(ctx, payload.assetId, { signal }),
 });
 
 const catalogSync = defineOrgJob({
@@ -270,7 +298,9 @@ export const JOB_TYPES: Record<string, JobDefinition> = {
   "funnel.copywrite": copywriteFunnel,
   "research.analyze-sources": analyzeSources,
   "sales-page.flow": salesPageFlow,
+  "media.generate": mediaGenerate,
   "system.cleanup": cleanup,
+  "workflow.step": workflowStep,
 };
 
 export function jobDefinition(type: string): JobDefinition | undefined {

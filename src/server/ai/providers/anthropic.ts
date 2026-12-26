@@ -1,7 +1,7 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
-import { AiProviderError, type AiProvider, type GenerateRequest, type GenerateResult } from "../types";
+import { AiProviderError, invalidOutputError, type AiProvider, type GenerateRequest, type GenerateResult } from "../types";
 
 export const ANTHROPIC_DEFAULT_MODEL = "claude-opus-5-5";
 
@@ -46,7 +46,7 @@ export function createAnthropicProvider(apiKey: string): AiProvider {
 
       const parsed = request.schema.safeParse(response.parsed_output);
       if (!parsed.success) {
-        throw new AiProviderError("INVALID_OUTPUT", "La respuesta del modelo no cumple el esquema esperado.", usage);
+        throw invalidOutputError(parsed.error, JSON.stringify(response.parsed_output ?? null), usage);
       }
 
       // Si hubo fallback de servidor, el último bloque indica el modelo que generó la salida.

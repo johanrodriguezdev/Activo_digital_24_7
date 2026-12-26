@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { AiProviderError, estimateTokens, type AiProvider, type GenerateRequest, type GenerateResult, type ProviderId } from "../types";
+import { AiProviderError, estimateTokens, invalidOutputError, type AiProvider, type GenerateRequest, type GenerateResult, type ProviderId } from "../types";
 
 export interface OpenAiCompatibleConfig {
   id: Extract<ProviderId, "openai" | "deepseek" | "openrouter" | "ollama">;
@@ -31,6 +31,8 @@ export function createOpenAiCompatibleProvider(config: OpenAiCompatibleConfig): 
         model: request.model,
         max_tokens: request.maxOutputTokens,
         response_format: { type: "json_object" },
+        // DeepSeek razona por defecto y ese texto gasta max_tokens: se desactiva para no truncar el JSON.
+        ...(config.id === "deepseek" ? { thinking: { type: "disabled" } } : {}),
         messages: [{ role: "system", content: system }, ...request.messages],
       };
 
@@ -70,10 +72,10 @@ export function createOpenAiCompatibleProvider(config: OpenAiCompatibleConfig): 
       try {
         data = JSON.parse(content);
       } catch {
-        throw new AiProviderError("INVALID_OUTPUT", "La respuesta del modelo no es JSON válido.", known);
+        throw new AiProviderError("INVALID_OUTPUT", "La respuesta del modelo no es JSON válido.", known, { text: content, problems: ["La respuesta no es un objeto JSON válido."] });
       }
       const parsed = request.schema.safeParse(data);
-      if (!parsed.success) throw new AiProviderError("INVALID_OUTPUT", "La respuesta del modelo no cumple el esquema esperado.", known);
+      if (!parsed.success) throw invalidOutputError(parsed.error, content, known);
 
       return {
         output: parsed.data,

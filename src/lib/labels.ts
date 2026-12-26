@@ -47,6 +47,9 @@ export const LABELS = {
   },
   experimentOutcome: { PENDING: "Pendiente", WIN: "Ganadora", LOSS: "Perdedora", INCONCLUSIVE: "No concluyente" },
   actorType: { USER: "Persona", AGENT: "Agente", SYSTEM: "Sistema" },
+  workflowStatus: { PENDING: "Sin empezar", RUNNING: "Trabajando", WAITING_APPROVAL: "Esperando tu aprobación", COMPLETED: "Publicado", FAILED: "Detenido", CANCELLED: "Cancelado" },
+  workflowStepStatus: { PENDING: "En espera", RUNNING: "Trabajando", WAITING_APPROVAL: "Esperando", COMPLETED: "Hecho", FAILED: "Falló", SKIPPED: "Omitido", CANCELLED: "Cancelado" },
+  aiTaskClass: { BULK_TEXT: "Investigación y texto masivo", REASONING: "Estrategia y razonamiento", COPY: "Redacción comercial", IMAGE: "Imágenes", VIDEO: "Video" },
   costStatus: { CALCULATED: "Calculado", ESTIMATED: "Estimado", UNKNOWN: "Desconocido", FREE: "Sin coste" },
   salesPageStatus: { DRAFT: "Borrador", PENDING_APPROVAL: "Pendiente de aprobación", PUBLISHED: "Publicada", ARCHIVED: "Archivada" },
   sectionType: {
