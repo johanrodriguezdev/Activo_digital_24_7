@@ -18,7 +18,7 @@ const TEMPLATE_BY_PRODUCT_TYPE: Record<"PHYSICAL" | "DIGITAL" | "SERVICE", Sales
   SERVICE: "venta-corta",
 };
 
-const DEFAULT_DESIGN = { theme: "claro", font: "sans", width: "normal", accent: "#4f46e5" } as const;
+const DEFAULT_DESIGN = { theme: "premium", font: "sans", width: "ancho", accent: "#4f46e5" } as const;
 
 /** Plantillas de captación que el diseñador puede recibir como página principal de un embudo. */
 const OPTIN_TEMPLATE_KEYS = ["captacion", "registro-evento", "servicio-solicitud"] as const;
@@ -97,7 +97,7 @@ export const pageDesigner = defineAgent({
     }),
     rationale: z.string().max(500),
   }),
-  promptVersion: 7,
+  promptVersion: 8,
   systemPrompt: `${BUSINESS_CONTEXT}
 
 ## Tu rol
@@ -110,7 +110,8 @@ Eres diseñador de conversión de páginas de venta. Eliges la estructura (plant
 - Productos que se envían o se fabrican por encargo: los plazos y las condiciones deben verse antes del botón de compra.
 
 ## Criterios de estilo
-- Elige el tema, la tipografía y el ancho según el tipo de producto y el público: serif y estrecho para contenido editorial o de autor; sans y normal para productos y servicios; ancho para catálogos visuales.
+- Tema: usa premium por defecto (portada oscura, paneles claros redondeados, tipografía grande y limpia). Elige otro solo si el producto lo pide claramente: calido para artesanía, cocina o bebés; claro con serif y ancho estrecho para contenido editorial o de autor.
+- Con premium: sans y ancho ancho; el acento debe ser vivo y con carácter (naranja, azul eléctrico, verde, violeta), nunca gris ni azul marino apagado.
 - El color de acento debe tener contraste suficiente sobre blanco (evita tonos muy claros como amarillos o pasteles) y encajar con el producto.
 
 ## Instrucciones específicas
@@ -147,7 +148,7 @@ En rationale explica la elección en una o dos frases, sin inventar datos.`,
     return {
       template,
       sections,
-      design: { theme: "claro", font: "sans", width: "normal", accent: "#4f46e5" },
+      design: { ...DEFAULT_DESIGN },
       rationale: `Plantilla «${template}» elegida por el tipo de producto (simulado).`,
     };
   },

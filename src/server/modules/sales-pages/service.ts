@@ -7,6 +7,7 @@ import { db, type Tx } from "@/server/db";
 import { ForbiddenError, NotFoundError, parseInput, parseListInput, PolicyError, ValidationError } from "@/server/errors";
 import { cancelPendingApprovals, requestApproval } from "@/server/modules/approvals/requests";
 import { runAgent, type RunnerDeps } from "@/server/modules/agents/runner";
+import type { ReviewSection } from "@/server/modules/agents/definitions/claims-review";
 import type { OfferFacts } from "@/server/modules/agents/definitions/shared";
 import { offerFacts } from "@/server/modules/offers/service";
 import { complementHardProblems, complementPriceFacts } from "@/server/modules/offers/complementary-rules";
@@ -34,7 +35,10 @@ import {
   type SectionContent,
   URGENCY_NOTE,
 } from "./content";
+import { effectivePrivacyUrl, PRIVACY_PAGE_SLUG } from "@/lib/privacy";
 import { IMAGE_BRIEF_MAX, IMAGE_PROMPT_MAX } from "./image-prompts";
+import { sellingFacts } from "@/server/modules/products/selling-facts";
+import { cashOnDeliveryFor } from "@/server/modules/followup-sequences/schema";
 import { designInputSchema, readDesign, type PageDesign } from "./design";
 import { pageTemplate, templateSections, type PageTemplate } from "./templates";
 
@@ -55,7 +59,8 @@ export const slugSchema = z
   .toLowerCase()
   .min(3, "Mínimo 3 caracteres.")
   .max(80, "Máximo 80 caracteres.")
-  .regex(SLUG_RE, "Usa solo minúsculas, números y guiones (ej. curso-cafe).");
+  .regex(SLUG_RE, "Usa solo minúsculas, números y guiones (ej. curso-cafe).")
+  .refine((v) => v !== PRIVACY_PAGE_SLUG, "Esa dirección está reservada para la política de privacidad.");
 
 export const pageCreateSchema = z.object({
   title: requiredText(200, "Escribe el título interno de la página."),
@@ -99,7 +104,7 @@ const pageInclude = {
   },
   offer: { include: { currentVersion: true } },
   sections: { orderBy: { position: "asc" } },
-  organization: { select: { slug: true, name: true, privacyPolicyUrl: true, currency: true } },
+  organization: { select: { slug: true, name: true, privacyPolicyUrl: true, privacyContactEmail: true, currency: true } },
   // Páginas UPSELL y DOWNSELL: su oferta complementaria, el precio vigente de la principal y el upsell activo
   // (para las reglas duras del downsell). El precio de la página sale de aquí, nunca de `offer`.
   complementaryOffer: {
@@ -133,7 +138,8 @@ export type SalesPageDetail = Omit<PageRow, "sections" | "design"> & {
 };
 
 function withContent(page: PageRow): SalesPageDetail {
-  return { ...page, design: readDesign(page.design), sections: page.sections.map((s) => ({ ...s, content: readContent(s.content) })) };
+  const organization = { ...page.organization, privacyPolicyUrl: effectivePrivacyUrl(page.organization) };
+  return { ...page, organization, design: readDesign(page.design), sections: page.sections.map((s) => ({ ...s, content: readContent(s.content) })) };
 }
 
 /**
@@ -460,6 +466,7 @@ export async function updateSection(ctx: TenantContext, pageId: string, sectionI
       mediaUrl: IMAGE_SECTIONS.includes(section.type) || section.type === "VIDEO" ? input.mediaUrl : null,
       askPhone: section.type === "LEAD_FORM" ? input.askPhone : false,
       marketingOptIn: section.type === "LEAD_FORM" ? input.marketingOptIn : false,
+      orderForm: previous.orderForm,
       simulated: humanEdit ? false : previous.simulated,
       needsReview: humanEdit ? false : previous.needsReview,
       agentRunId: humanEdit ? null : previous.agentRunId,
@@ -613,7 +620,7 @@ function isHumanTrustSection(s: PageSection): boolean {
  */
 function copyTargets(page: SalesPageDetail, hasOffer: boolean): PageSection[] {
   return page.sections.filter((s) => s.enabled && COPY_SECTION_TYPES.includes(s.type) && (hasOffer || !OFFER_SECTION_TYPES.includes(s.type))
-    && s.type !== "URGENCY" && !isHumanTrustSection(s));
+    && s.type !== "URGENCY" && !s.content.orderForm && !isHumanTrustSection(s));
 }
 
 /** Urgencias activas que no escribió una persona: se desactivan con la nota en lugar de redactarse. */
@@ -634,7 +641,7 @@ async function disableUrgency(sections: PageSection[], tx: Tx) {
  * sugerida de cada sección (vacía: null). La urgencia nunca se redacta: si está activa y no la escribió
  * una persona, se desactiva con la nota «Activa esta sección solo si tienes una urgencia real…».
  */
-export async function generateWithCopywriter(ctx: TenantContext, pageId: string, options: { tone?: string | null; feedback?: string | null; deps?: RunnerDeps } = {}) {
+export async function generateWithCopywriter(ctx: TenantContext, pageId: string, options: { tone?: string | null; feedback?: string | null; previous?: ReviewSection[] | null; deps?: RunnerDeps } = {}) {
   assertCan(ctx, "data:write");
   const page = await getSalesPage(ctx, pageId);
   if (page.status === "PUBLISHED" || page.status === "ARCHIVED") throw new PolicyError("Solo se redactan páginas en borrador.");
@@ -689,15 +696,14 @@ export async function generateWithCopywriter(ctx: TenantContext, pageId: string,
     product: {
       name: product.name,
       type: product.type,
-      description: product.description,
+      ...sellingFacts(product),
       price: (offer?.currentVersion?.price ?? product.price).toString(),
       currency: offer?.currentVersion?.currency ?? product.currency,
-      features: product.features.filter((f) => f.kind === "FEATURE").map((f) => f.text),
-      benefits: product.features.filter((f) => f.kind === "BENEFIT").map((f) => f.text),
       sourcing: product.sourcing,
       leadTimeMinDays: product.leadTimeMinDays,
       leadTimeMaxDays: product.leadTimeMaxDays,
       shipsFromCountry: product.shipsFromCountry,
+      cashOnDelivery: cashOnDeliveryFor(product),
       targetAudience: product.targetAudience,
     },
     offer: offer?.currentVersion ? offerFacts(offer.name, offer.currentVersion) : null,
@@ -705,6 +711,7 @@ export async function generateWithCopywriter(ctx: TenantContext, pageId: string,
     sections: [...new Set(enabled.map((s) => s.type))],
     tone: options.tone ?? null,
     feedback: options.feedback ?? null,
+    previous: options.previous ?? null,
     funnel,
     // Color de marca para la paleta de los prompts de imagen (el producto no registra colores).
     accent: page.design.accent ?? null,
@@ -747,7 +754,7 @@ export async function generateWithCopywriter(ctx: TenantContext, pageId: string,
 /**
  * Coloca las imágenes del producto en páginas recién creadas (flujo de IA), dentro de la transacción
  * recibida: la principal en la portada de las páginas de venta y captación, y en la sección de imagen
- * (que se activa) la segunda o, si solo hay una, la principal. No pisa imágenes ya elegidas. Las imágenes
+ * (que se activa) la segunda; con una sola foto esa sección no se activa, porque repetiría la portada. No pisa imágenes ya elegidas. Las imágenes
  * externas se guardan por su URL https y las subidas como referencia «producto:<id>». Devuelve cuántas
  * secciones recibieron imagen.
  */
@@ -759,7 +766,7 @@ export async function attachProductImages(ctx: TenantContext, productId: string,
   });
   if (!images.length) return 0;
   const value = (image: (typeof images)[number]) => image.externalUrl ?? productImageRef(image.id);
-  const [main, second] = [images[0]!, images[1] ?? images[0]!];
+  const [main, second] = [images[0]!, images[1]];
   const pages = await tx.salesPage.findMany({
     where: { id: { in: pageIds }, organizationId: ctx.organizationId, status: "DRAFT" },
     select: { id: true, kind: true, product: { select: { name: true } }, sections: { select: { id: true, type: true, enabled: true, content: true } } },
@@ -772,7 +779,7 @@ export async function attachProductImages(ctx: TenantContext, productId: string,
       if (section.type === "HERO" && page.kind !== "THANK_YOU") {
         await tx.salesPageSection.update({ where: { id: section.id }, data: { content: { ...content, mediaUrl: value(main) } } });
         placed += 1;
-      } else if (section.type === "IMAGE") {
+      } else if (section.type === "IMAGE" && second) {
         // El título es el texto alternativo: el de la imagen o, si no tiene, el nombre del producto.
         const title = (second.altText ?? page.product.name).slice(0, 200);
         await tx.salesPageSection.update({ where: { id: section.id }, data: { enabled: true, content: { ...content, title, mediaUrl: value(second) } } });
@@ -799,6 +806,27 @@ export async function readSalesPageForReview(ctx: TenantContext, pageId: string)
     .filter((s) => s.enabled && COPY_SECTION_TYPES.includes(s.type) && !isHumanTrustSection(s))
     .map((s) => ({ id: s.id, type: s.type, title: s.content.title, body: s.content.body, items: s.content.items, ctaLabel: s.content.ctaLabel }));
   return { page, sections };
+}
+
+/** La persona confirma los valores que la IA estimó: se retiran sus avisos; el texto no cambia. */
+export async function confirmEstimates(ctx: TenantContext, pageIds: string[]): Promise<number> {
+  assertCan(ctx, "data:write");
+  if (ctx.actorType !== "USER") throw new ForbiddenError("Los datos estimados los confirma una persona.");
+  return db.$transaction(async (tx) => {
+    let confirmed = 0;
+    for (const pageId of pageIds) {
+      await ensureEditable(ctx, pageId, tx);
+      for (const section of await tx.salesPageSection.findMany({ where: { pageId }, select: { id: true, content: true } })) {
+        const content = readContent(section.content);
+        const rest = content.reviewWarnings.filter((w) => !isEstimateWarning(w));
+        if (rest.length === content.reviewWarnings.length) continue;
+        confirmed += content.reviewWarnings.length - rest.length;
+        await tx.salesPageSection.update({ where: { id: section.id }, data: { content: { ...content, reviewWarnings: rest } } });
+      }
+      await audit(ctx, { action: "sales_page.estimates_confirmed", entityType: "SalesPage", entityId: pageId, riskLevel: 1 }, tx);
+    }
+    return confirmed;
+  });
 }
 
 /**

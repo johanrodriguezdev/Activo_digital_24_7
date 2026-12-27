@@ -20,5 +20,6 @@ export const AGENT_TASK_CLASS: Record<ModelAgentKey, TextTaskClass> = {
   "product-scout": "BULK_TEXT",
   "launch-researcher": "BULK_TEXT",
   "vsl-writer": "COPY",
+  "page-editor": "REASONING",
   "command-coordinator": "REASONING",
 };

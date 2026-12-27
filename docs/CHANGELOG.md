@@ -4,6 +4,19 @@ Formato basado en [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/).
 
 ## [Sin publicar]
 
+### Añadido (2026-12-26, vender de verdad: calidad, contra entrega y diseño premium)
+- **Editor de calidad** (paso `quality`, agente `page-editor`): lee cada página como un comprador, la hace reescribir hasta dos veces y vuelve a comprobar sus afirmaciones. Lo que la ficha no responde se le pregunta a la persona; sus respuestas se guardan en el producto y mejoran la página.
+- **Qué falta para vender**: ruta en el Centro de mando con foto, datos, publicación, pedido de prueba, dominio, anuncios y primer pedido.
+- **Pedido contra entrega** en la propia página: crea contacto, consentimientos, prospecto, pedido PENDIENTE al precio aprobado y la tarea de confirmarlo. No hace falta enlace de pago.
+- **Política de privacidad básica** alojada en `/p/<organización>/politica-de-privacidad` con el contacto que indica la persona. Migración aditiva `20261226200000_privacy_contact` (2 columnas).
+- **Tema Premium**, por defecto en las páginas de la IA: portada oscura, paneles claros y colores con contraste calculado.
+- Foto del producto y vista previa de la página (escritorio y móvil) dentro del Centro de mando; confirmación de los datos estimados sin salir de él.
+
+### Corregido (2026-12-26, lanzamientos)
+- El precio que escribe la persona se aplica también a un producto que ya existe: actualiza la ficha y crea una versión de la oferta.
+- Los agentes ya no reciben horarios, políticas ni notas internas del proveedor.
+- El precio se escribe con formato («$ 120.000»), y las ofertas complementarias no inventan accesorios.
+
 ### Añadido (2026-12-26, Centro de mando y equipo de agentes)
 - **Centro de mando** (`/dashboard/command-center`): escribes lo que quieres vender y el coordinador propone un plan. Al pulsar «Empezar», los agentes investigan, escriben el guion del video, construyen oferta, páginas, anuncios y seguimiento, y revisan los requisitos. Al final hay una vista previa con «Aprobar y publicar» y «Solicitar ajustes».
 - **Motor de flujos** (`workflows/engine.ts`, tarea `workflow.step`): pasos con dependencias, en paralelo cuando son independientes, con reintento, cancelación, revisiones y un tope de gasto por lanzamiento.

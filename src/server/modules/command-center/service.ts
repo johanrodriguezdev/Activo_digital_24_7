@@ -12,11 +12,19 @@ import { workQueue, agentDesk } from "@/server/modules/dashboard/service";
 import { pendingEstimates, getFunnel, setFunnelCheckoutUrl } from "@/server/modules/funnels/service";
 import { createScheduledTask, enqueueJob, listScheduledTasks, setScheduledTaskEnabled } from "@/server/modules/jobs/service";
 import { getMediaModels, type MediaModelView } from "@/server/modules/media/service";
-import { setPrivacyPolicyUrl } from "@/server/modules/organizations/service";
-import { createProduct } from "@/server/modules/products/service";
+import { setPrivacyContact, setPrivacyPolicyUrl } from "@/server/modules/organizations/service";
+import { decideApproval } from "@/server/modules/approvals/service";
+import { repriceProductOffer } from "@/server/modules/offers/service";
+import { createProduct, setSellingTerms } from "@/server/modules/products/service";
 import { startSalesPageFlow } from "@/server/modules/sales-page-flow/service";
+import { enableFunnelOrderForm } from "@/server/modules/sales-pages/order-form";
 import { publishFunnelPages } from "@/server/modules/sales-pages/publish";
-import { advanceWorkflow, budgetField, findWorkflow, isAbandoned, logEvent, stepRows, workflowSpend } from "@/server/modules/workflows/engine";
+import { ESTIMATE_WARNING_PREFIX, isEstimateWarning, readContent } from "@/server/modules/sales-pages/content";
+import { appBaseUrl } from "@/server/base-url";
+import { sellingPath, type SellingStep } from "./selling-path";
+import { attachProductImages, confirmEstimates, getSalesPage, pageViewOffer, type SalesPageDetail } from "@/server/modules/sales-pages/service";
+import { advanceWorkflow, budgetField, findWorkflow, isAbandoned, logEvent, requestAdjustments, stepRows, workflowSpend } from "@/server/modules/workflows/engine";
+import type { QualityOutput } from "@/server/modules/workflows/agents/quality";
 import type { BuildOutput } from "@/server/modules/workflows/agents/build";
 import type { MediaOutput } from "@/server/modules/workflows/agents/media";
 import type { ResearchOutput } from "@/server/modules/workflows/agents/research";
@@ -24,7 +32,7 @@ import { launchReadiness, type TechOutput } from "@/server/modules/workflows/age
 import { CHAT_WORKFLOW, LAUNCH_STEPS, LAUNCH_VERSION, LAUNCH_WORKFLOW, latestSteps } from "@/server/modules/workflows/definition";
 import { stepInfo } from "@/server/modules/workflows/registry";
 import { assertCan, can, type TenantContext } from "@/server/permissions";
-import { currency, money, optionalText, requiredText } from "@/server/validation";
+import { boolFromForm, currency, money, optionalText, requiredText } from "@/server/validation";
 
 /**
  * Centro de mando: la persona escribe lo que quiere, el coordinador lo entiende y propone un plan, y el
@@ -45,6 +53,9 @@ const proposalSchema = z.object({
   benefits: z.array(z.string()),
   price: z.string().nullable(),
   currency,
+  /** Precio que tiene hoy un producto que ya existe. */
+  currentPrice: z.string().nullable().default(null),
+  cashOnDelivery: z.boolean().default(false),
 });
 export type LaunchProposal = z.infer<typeof proposalSchema>;
 
@@ -75,7 +86,7 @@ export async function sendMessage(ctx: TenantContext, raw: unknown, deps?: Runne
   }
   const [org, products, queue, desk, active, published, orders, events] = await Promise.all([
     db.organization.findUniqueOrThrow({ where: { id: ctx.organizationId }, select: { currency: true } }),
-    db.product.findMany({ where: { organizationId: ctx.organizationId, status: { not: "ARCHIVED" } }, orderBy: { updatedAt: "desc" }, take: 30, select: { id: true, name: true, type: true, price: true, currency: true } }),
+    db.product.findMany({ where: { organizationId: ctx.organizationId, status: { not: "ARCHIVED" } }, orderBy: { updatedAt: "desc" }, take: 30, select: { id: true, name: true, type: true, price: true, currency: true, cashOnDelivery: true } }),
     workQueue(ctx, "REAL"),
     agentDesk(ctx),
     db.workflow.count({ where: { organizationId: ctx.organizationId, definitionKey: LAUNCH_WORKFLOW, status: { in: ["RUNNING", "WAITING_APPROVAL"] } } }),
@@ -99,12 +110,12 @@ export async function sendMessage(ctx: TenantContext, raw: unknown, deps?: Runne
   return { workflowId: chat.id };
 }
 
-async function applyDecision(ctx: TenantContext, chatId: string, out: CoordinatorOutput, products: { id: string; name: string; type: ProductType; price: { toString(): string }; currency: string }[], orgCurrency: string) {
+async function applyDecision(ctx: TenantContext, chatId: string, out: CoordinatorOutput, products: { id: string; name: string; type: ProductType; price: { toString(): string }; currency: string; cashOnDelivery: boolean }[], orgCurrency: string) {
   if (out.action === "LAUNCH_PRODUCT") {
     const known = products.find((p) => p.id === out.productId);
     const proposal: LaunchProposal | null = known
-      ? { productId: known.id, name: known.name, type: known.type, description: "", targetAudience: "", benefits: [], price: known.price.toString(), currency: known.currency }
-      : out.newProduct ? { productId: null, ...out.newProduct, currency: orgCurrency } : null;
+      ? { productId: known.id, name: known.name, type: known.type, description: "", targetAudience: "", benefits: [], price: out.price ?? known.price.toString(), currentPrice: known.price.toString(), currency: known.currency, cashOnDelivery: known.cashOnDelivery }
+      : out.newProduct ? { productId: null, ...out.newProduct, currency: orgCurrency, currentPrice: null, cashOnDelivery: out.newProduct.type === "PHYSICAL" } : null;
     if (proposal) await db.workflow.update({ where: { id: chatId }, data: { input: { proposal } } });
     await logEvent(ctx, chatId, "assistant", out.reply);
     return;
@@ -120,7 +131,13 @@ async function applyDecision(ctx: TenantContext, chatId: string, out: Coordinato
   }
 }
 
-const startSchema = z.object({ name: requiredText(160, "Escribe el nombre del producto."), price: money("Escribe el precio de venta."), budgetUsd: budgetField });
+/** Admite el precio como se escribe en Colombia («120.000», «$ 120.000») además del decimal. */
+const priceField = z.preprocess(
+  (v) => (typeof v === "string" ? v.replace(/[$\s]/g, "").replace(/[.,](?=\d{3}(?:\D|$))/g, "") : v),
+  money("Escribe el precio de venta.").refine((v) => Number(v) > 0, "El precio debe ser mayor que cero."),
+);
+
+const startSchema = z.object({ name: requiredText(160, "Escribe el nombre del producto."), price: priceField, cashOnDelivery: boolFromForm, budgetUsd: budgetField });
 
 /**
  * «Empezar»: la persona confirma producto, precio y tope de gasto. Con ello aprueba por adelantado la
@@ -138,12 +155,18 @@ export async function startLaunch(ctx: TenantContext, workflowId: string, raw: u
   try {
     let productId = proposal.productId;
     if (!productId) {
-      const product = await createProduct(ctx, { name: input.name, type: proposal.type, price: input.price, currency: proposal.currency, description: proposal.description, targetAudience: proposal.targetAudience, benefits: proposal.benefits.join("\n") });
+      const product = await createProduct(ctx, { name: input.name, type: proposal.type, price: input.price, cashOnDelivery: input.cashOnDelivery, currency: proposal.currency, description: proposal.description, targetAudience: proposal.targetAudience, benefits: proposal.benefits.join("\n") });
       productId = product.id;
       // Si algo falla después, el reintento usa este producto.
       await db.workflow.update({ where: { id: workflowId }, data: { productId, input: { proposal: { ...proposal, productId, name: input.name, price: input.price } } } });
     }
     const product = await db.product.findFirstOrThrow({ where: { id: productId, organizationId: ctx.organizationId }, select: { name: true } });
+    if (proposal.productId) {
+      await setSellingTerms(ctx, productId, { price: input.price, cashOnDelivery: input.cashOnDelivery });
+      const { pendingApprovalId } = await repriceProductOffer(ctx, productId, input.price);
+      // «Empezar» aprueba la oferta a este precio, igual que en un producto nuevo (la pantalla lo dice).
+      if (pendingApprovalId && can(ctx, "approvals:decide")) await decideApproval(ctx, pendingApprovalId, { decision: "APPROVED", note: "Precio confirmado al lanzar desde el Centro de mando." });
+    }
     const { flowId, existing } = await startSalesPageFlow(ctx, { productId }, { enqueue: false });
     const running = existing && await db.workflowStep.findFirst({ where: { organizationId: ctx.organizationId, key: "build", input: { path: ["flowId"], equals: flowId }, workflow: { status: { in: ["RUNNING", "WAITING_APPROVAL", "FAILED"] } } } });
     if (running) throw new ValidationError(`«${product.name}» ya tiene un lanzamiento en marcha.`);
@@ -163,22 +186,24 @@ export async function startLaunch(ctx: TenantContext, workflowId: string, raw: u
   await advanceWorkflow(ctx, workflowId);
 }
 
-const approveSchema = z.object({ checkoutUrl: optionalText(2000), privacyPolicyUrl: optionalText(2000) });
+const approveSchema = z.object({ checkoutUrl: optionalText(2000), privacyPolicyUrl: optionalText(2000), privacyContactEmail: optionalText(320), privacyContactAddress: optionalText(300) });
 
 /** «Aprobar y publicar»: pone los enlaces que da la persona y publica con las reglas de siempre. */
 export async function approveLaunch(ctx: TenantContext, workflowId: string, raw: unknown): Promise<string> {
   assertPerson(ctx);
-  const { checkoutUrl, privacyPolicyUrl } = parseInput(approveSchema, raw);
+  const { checkoutUrl, privacyPolicyUrl, privacyContactEmail, privacyContactAddress } = parseInput(approveSchema, raw);
   const workflow = await findWorkflow(ctx, workflowId);
   if (workflow.status !== "WAITING_APPROVAL") throw new PolicyError("Este lanzamiento no está esperando tu aprobación.");
   const steps = latestSteps(workflow.steps);
   const build = steps.get("build")?.output as BuildOutput | undefined;
   if (!build) throw new PolicyError("Falta el resultado del constructor.");
   const needed = await launchReadiness(ctx, build.funnelId);
-  if (needed.needsCheckout && !checkoutUrl) throw new ValidationError("Revisa los campos marcados.", { checkoutUrl: ["Pega el enlace donde te van a pagar o hacer el pedido."] });
-  if (needed.needsPrivacy && !privacyPolicyUrl) throw new ValidationError("Revisa los campos marcados.", { privacyPolicyUrl: ["Pega el enlace https de tu política de privacidad."] });
+  if (needed.needsCheckout && !checkoutUrl && !needed.cashOnDelivery) throw new ValidationError("Revisa los campos marcados.", { checkoutUrl: ["Pega el enlace donde te van a pagar o hacer el pedido."] });
+  if (needed.needsPrivacy && !privacyPolicyUrl && !privacyContactEmail) throw new ValidationError("Revisa los campos marcados.", { privacyContactEmail: ["Escribe el correo donde atenderás temas de datos personales."] });
   if (privacyPolicyUrl) await setPrivacyPolicyUrl(ctx, { privacyPolicyUrl });
+  else if (privacyContactEmail) await setPrivacyContact(ctx, { privacyContactEmail, privacyContactAddress });
   if (checkoutUrl) await setFunnelCheckoutUrl(ctx, build.funnelId, { checkoutUrl });
+  else if (needed.needsCheckout && needed.cashOnDelivery) await enableFunnelOrderForm(ctx, build.funnelId);
   const ready = await launchReadiness(ctx, build.funnelId);
   const missing = [...(ready.needsCheckout ? ["Falta el enlace de pago."] : []), ...(ready.needsPrivacy ? ["Falta la política de privacidad."] : []), ...ready.problems];
   if (missing.length) throw new PolicyError(`Todavía no se puede publicar. ${missing.slice(0, 3).join(" ")}${missing.length > 3 ? ` Y ${missing.length - 3} más.` : ""}`);
@@ -193,6 +218,51 @@ export async function approveLaunch(ctx: TenantContext, workflowId: string, raw:
     await audit(ctx, { action: "workflow.approve", entityType: "Workflow", entityId: workflowId, riskLevel: 2, metadata: { ...outcome } }, tx);
   });
   return message;
+}
+
+/** Respuestas de la persona a las preguntas del editor: se guardan en la ficha y las páginas se reescriben con ellas. */
+export async function answerLaunchQuestions(ctx: TenantContext, workflowId: string, raw: unknown): Promise<void> {
+  assertPerson(ctx);
+  const workflow = await findWorkflow(ctx, workflowId);
+  if (workflow.status !== "WAITING_APPROVAL" || !workflow.productId) throw new PolicyError("Podrás responder cuando el resultado esté listo para revisar.");
+  const questions = (latestSteps(workflow.steps).get("quality")?.output as QualityOutput | null | undefined)?.questions ?? [];
+  const input = parseInput(z.object(Object.fromEntries(questions.map((_, i) => [`answer${i}`, optionalText(300)]))), raw) as Record<string, string | null>;
+  const answers = questions.flatMap((question, i) => (input[`answer${i}`] ? [`${question} ${input[`answer${i}`]}`] : []));
+  if (!answers.length) throw new ValidationError("Responde al menos una pregunta.");
+  const productId = workflow.productId;
+  await db.$transaction(async (tx) => {
+    await tx.product.findFirstOrThrow({ where: { id: productId, organizationId: ctx.organizationId }, select: { id: true } });
+    // Van delante: los agentes leen un máximo de características.
+    await tx.productFeature.updateMany({ where: { productId, kind: "FEATURE" }, data: { position: { increment: answers.length } } });
+    await tx.productFeature.createMany({ data: answers.map((text, position) => ({ productId, kind: "FEATURE" as const, text, position })) });
+    await audit(ctx, { action: "product.facts_answered", entityType: "Product", entityId: productId, riskLevel: 1, metadata: { answers: answers.length } }, tx);
+  });
+  await requestAdjustments(ctx, workflowId, { target: "PAGES", feedback: `Incorpora estos datos nuevos donde ayuden a decidir: ${answers.join(" | ")}`.slice(0, 1000) });
+}
+
+/** La persona da por buenos los datos que la IA estimó en este lanzamiento. */
+export async function confirmLaunchEstimates(ctx: TenantContext, workflowId: string): Promise<void> {
+  assertPerson(ctx);
+  const workflow = await findWorkflow(ctx, workflowId);
+  const build = latestSteps(workflow.steps).get("build")?.output as BuildOutput | null | undefined;
+  if (!build) throw new PolicyError("Este lanzamiento todavía no tiene páginas.");
+  const pages = await db.salesPage.findMany({ where: { funnelId: build.funnelId, organizationId: ctx.organizationId, status: "DRAFT" }, select: { id: true } });
+  await confirmEstimates(ctx, pages.map((p) => p.id));
+}
+
+/**
+ * Coloca las fotos del producto en las páginas en borrador del lanzamiento que aún no tienen imagen (la
+ * persona acaba de subir una). Si las páginas todavía no existen, el constructor las usará al crearlas.
+ */
+export async function placeLaunchPhotos(ctx: TenantContext, workflowId: string): Promise<void> {
+  assertPerson(ctx);
+  const workflow = await findWorkflow(ctx, workflowId);
+  const build = latestSteps(workflow.steps).get("build")?.output as BuildOutput | null | undefined;
+  if (!workflow.productId || !build) return;
+  await db.$transaction(async (tx) => {
+    const placed = await attachProductImages(ctx, workflow.productId!, build.pages.map((p) => p.id), tx);
+    if (placed) await audit(ctx, { action: "workflow.photos", entityType: "Workflow", entityId: workflowId, riskLevel: 1, metadata: { placed } }, tx);
+  });
 }
 
 /** Piloto automático: el agente comercial revisa los prospectos cada hora. No envía mensajes. */
@@ -214,6 +284,8 @@ export interface CommandCenterView {
   simulated: boolean;
   error: string | null;
   productId: string | null;
+  /** Producto del lanzamiento sin fotos: la pantalla las pide. */
+  needsPhoto: boolean;
   proposal: LaunchProposal | null;
   budgetUsd: string;
   spentUsd: string;
@@ -237,11 +309,19 @@ export interface LaunchResult {
   tech: TechOutput;
   /** Estimaciones de la IA que conviene confirmar. */
   estimates: number;
+  /** Valores que la IA estimó, para confirmarlos sin salir de aquí. */
+  estimateList: { pageId: string; pageTitle: string; text: string }[];
+  /** Preguntas del editor de calidad para la persona. */
+  questions: string[];
+  /** Ruta hasta recibir pedidos. */
+  path: SellingStep[];
+  /** Página principal, para verla sin salir del Centro de mando. */
+  preview: { page: SalesPageDetail; offer: ReturnType<typeof pageViewOffer> } | null;
   mediaModels: Record<"IMAGE" | "VIDEO", MediaModelView>;
   assets: { id: string; taskClass: string; prompt: string; status: string; simulated: boolean; hasFile: boolean; error: string | null }[];
 }
 
-async function launchResult(ctx: TenantContext, workflowId: string, outputs: Map<string, unknown>): Promise<LaunchResult | null> {
+async function launchResult(ctx: TenantContext, workflowId: string, outputs: Map<string, unknown>, product: { id: string | null; needsPhoto: boolean }): Promise<LaunchResult | null> {
   const build = outputs.get("build") as BuildOutput | undefined;
   if (!build) return null;
   const funnel = await db.funnel.findFirst({ where: { id: build.funnelId, organizationId: ctx.organizationId }, select: { id: true } });
@@ -253,8 +333,18 @@ async function launchResult(ctx: TenantContext, workflowId: string, outputs: Map
     db.mediaAsset.findMany({ where: { workflowId, organizationId: ctx.organizationId }, orderBy: { createdAt: "desc" }, take: 60 }),
     getMediaModels(ctx),
   ]);
+  const main = detail.pages.find((p) => p.kind === "SALES") ?? detail.pages[0];
+  const page = main ? await getSalesPage(ctx, main.id) : null;
+  const estimateList = detail.pages.flatMap((p) => p.sections.flatMap((s) => readContent(s.content).reviewWarnings.filter(isEstimateWarning).map((text) => ({ pageId: p.id, pageTitle: p.title, text: text.replace(`${ESTIMATE_WARNING_PREFIX}: `, "").replace(" Confírmalo o corrígelo antes de publicar.", "") }))));
+  const questions = (outputs.get("quality") as QualityOutput | undefined)?.questions ?? [];
+  const path = await sellingPath(ctx, {
+    questions: questions.length,
+    productId: product.id, needsPhoto: product.needsPhoto, estimates: estimateList.length, cashOnDelivery: tech.cashOnDelivery, campaignId: build.campaignId, baseUrl: appBaseUrl(),
+    published: main?.status === "PUBLISHED" ? { id: main.id, path: `/p/${org.slug}/${main.slug}` } : null,
+  });
   return {
-    build, tech, mediaModels,
+    build, tech, mediaModels, estimateList, questions, path,
+    preview: page ? { page, offer: pageViewOffer(page) } : null,
     research: (outputs.get("research") as ResearchOutput | undefined) ?? null,
     vsl: (outputs.get("copy") as Vsl | undefined) ?? null,
     media: (outputs.get("media") as MediaOutput | undefined) ?? null,
@@ -267,22 +357,25 @@ async function launchResult(ctx: TenantContext, workflowId: string, outputs: Map
 export async function getCommandCenter(ctx: TenantContext, workflowId: string): Promise<CommandCenterView> {
   assertCan(ctx, "data:read");
   const workflow = await findWorkflow(ctx, workflowId);
-  const [events, spent, lateJobs] = await Promise.all([
+  const proposal = workflow.definitionKey === CHAT_WORKFLOW ? readProposal(workflow.input) : null;
+  const productId = workflow.productId ?? proposal?.productId ?? null;
+  const [events, spent, lateJobs, photos] = await Promise.all([
     db.workflowEvent.findMany({ where: { workflowId }, orderBy: { id: "desc" }, take: 120 }),
     workflowSpend(workflowId),
     workerIsStopped(ctx),
+    productId ? db.productAsset.count({ where: { productId, kind: "IMAGE", product: { organizationId: ctx.organizationId } } }) : 0,
   ]);
   events.reverse();
   const latest = latestSteps(workflow.steps);
   const isMessage = (e: WorkflowEvent) => e.type === "user" || e.type === "assistant" || e.type.startsWith("link.");
   const outputs = new Map([...latest].filter(([, s]) => s.status === "COMPLETED").map(([key, s]) => [key, s.output as unknown]));
   const showResult = workflow.status === "WAITING_APPROVAL" || workflow.status === "COMPLETED";
-  const result = showResult ? await launchResult(ctx, workflowId, outputs) : null;
+  const result = showResult ? await launchResult(ctx, workflowId, outputs, { id: productId, needsPhoto: Boolean(productId) && !photos }) : null;
   const generating = result?.assets.some((a) => a.status === "PENDING" || a.status === "RUNNING") ?? false;
   return {
     id: workflow.id, isChat: workflow.definitionKey === CHAT_WORKFLOW, goal: workflow.goal, status: workflow.status, simulated: workflow.simulated, error: workflow.error,
-    productId: workflow.productId,
-    proposal: workflow.definitionKey === CHAT_WORKFLOW ? readProposal(workflow.input) : null,
+    productId, proposal,
+    needsPhoto: Boolean(productId) && !photos && workflow.status !== "COMPLETED" && workflow.status !== "CANCELLED",
     budgetUsd: workflow.budgetUsd.toFixed(2), spentUsd: spent.toFixed(4),
     steps: latest.size ? LAUNCH_STEPS.map(({ key }) => {
       const step = latest.get(key)!;

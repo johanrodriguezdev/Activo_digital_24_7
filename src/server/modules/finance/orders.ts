@@ -11,7 +11,8 @@ import { currency, money, moneyOrZero, optionalDate, optionalId, optionalMoney, 
 import { orderTotals } from "./calculations";
 
 /**
- * Pedidos, pagos y devoluciones registrados manualmente por una persona. Reglas:
+ * Pedidos, pagos y devoluciones registrados por una persona. La única excepción es el pedido contra entrega que
+ * hace el cliente en la página pública (`funnels/order-capture.ts`): nace PENDIENTE y sin pagos. Reglas:
  * - Sin conversión de monedas: producto, pedido, pagos y devoluciones comparten moneda.
  * - Las líneas y el descuento no se editan tras crear el pedido (se cancela y se crea otro).
  * - Pagos y devoluciones nunca superan lo facturado / lo cobrado.
@@ -147,7 +148,7 @@ async function resolveItems(ctx: TenantContext, items: z.infer<typeof itemSchema
   });
 }
 
-async function nextOrderNumber(ctx: TenantContext, tx: Tx) {
+export async function nextOrderNumber(ctx: TenantContext, tx: Tx) {
   const count = await tx.order.count({ where: { organizationId: ctx.organizationId } });
   return `P-${String(count + 1).padStart(5, "0")}`;
 }

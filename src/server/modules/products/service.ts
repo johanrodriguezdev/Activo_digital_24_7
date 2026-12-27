@@ -4,7 +4,8 @@ import type { Prisma, Product } from "@/generated/prisma/client";
 import { Availability, ProductSourcing, ProductStatus, ProductType } from "@/generated/prisma/enums";
 import { db, type Tx } from "@/server/db";
 import { audit } from "@/server/audit";
-import { NotFoundError, parseInput, ValidationError } from "@/server/errors";
+import { ForbiddenError, NotFoundError, parseInput, ValidationError } from "@/server/errors";
+import { dec } from "@/lib/money";
 import { assertCan, type TenantContext } from "@/server/permissions";
 import { resolveSupplierForProduct } from "@/server/modules/suppliers/service";
 import { isExternalAsset } from "@/lib/product-images";
@@ -410,6 +411,25 @@ export async function createProductInTx(
   });
   await audit(ctx, { action: "product.create", entityType: "Product", entityId: product.id, metadata: { name: product.name, cashOnDelivery: product.cashOnDelivery } }, tx);
   return product;
+}
+
+/**
+ * Condiciones de venta que la persona confirma al lanzar: precio y pago contra entrega. No toca el resto de
+ * la ficha. Solo una persona cambia un precio.
+ */
+export async function setSellingTerms(ctx: TenantContext, productId: string, raw: unknown) {
+  assertCan(ctx, "data:write");
+  if (ctx.actorType !== "USER") throw new ForbiddenError("El precio lo decide una persona.");
+  const input = parseInput(z.object({ price: money("Escribe el precio de venta."), cashOnDelivery: z.boolean() }), raw);
+  return db.$transaction(async (tx) => {
+    const before = await tx.product.findFirst({ where: { id: productId, organizationId: ctx.organizationId } });
+    if (!before) throw new NotFoundError("El producto");
+    const cashOnDelivery = before.type === "PHYSICAL" && input.cashOnDelivery;
+    if (dec(before.price).equals(dec(input.price)) && before.cashOnDelivery === cashOnDelivery) return before;
+    const after = await tx.product.update({ where: { id: productId }, data: { price: input.price, cashOnDelivery } });
+    await audit(ctx, { action: "product.update", entityType: "Product", entityId: productId, riskLevel: 2, metadata: { before: auditedFields(before), after: auditedFields(after) } }, tx);
+    return after;
+  });
 }
 
 export async function createProduct(ctx: TenantContext, input: unknown) {

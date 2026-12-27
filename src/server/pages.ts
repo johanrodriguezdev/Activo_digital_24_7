@@ -35,8 +35,4 @@ export async function periodFromParams(ctx: TenantContext, params: SearchParams,
   return { ...dateRange(fromYmd, toYmd, org.timezone), timezone: org.timezone, currency: org.currency };
 }
 
-/** URL base pública de la aplicación (para enlaces con UTM). Configurable con BETTER_AUTH_URL. */
-export function appBaseUrl(): string {
-  const url = process.env.BETTER_AUTH_URL;
-  return url && /^https?:\/\//.test(url) ? url.replace(/\/+$/, "") : "http://localhost:3000";
-}
+export { appBaseUrl } from "./base-url";

@@ -37,6 +37,8 @@ const outputSchema = z.object({
   action: z.enum(COORDINATOR_ACTIONS),
   productId: z.string().max(64).nullable(),
   newProduct: newProductSchema.nullable(),
+  /** Precio que la persona escribió para un producto que ya existe (null: el de su ficha). */
+  price: z.string().max(20).nullable(),
 });
 
 type Input = z.infer<typeof inputSchema>;
@@ -68,7 +70,7 @@ export const commandCoordinator = defineAgent({
   purpose: "Habla contigo, entiende qué quieres vender o resolver y reparte el trabajo entre los agentes. No publica, no gasta y no decide precios.",
   inputSchema,
   outputSchema,
-  promptVersion: 1,
+  promptVersion: 2,
   systemPrompt: `${BUSINESS_CONTEXT}
 
 ## Tu rol
@@ -85,15 +87,18 @@ Eres el coordinador del equipo de agentes y el único que habla con la persona d
 - description, targetAudience y benefits: ordena lo que dijo la persona, sin inventar características, cifras ni resultados. Si no habló del público, deduce uno prudente a partir del producto.
 - price: el precio que la persona escribió, como decimal sin símbolos ni separadores de miles («120 mil» → «120000»). Si no lo dijo, null: nunca lo propongas ni lo estimes.
 
+## price
+Solo si productId no es null: el precio al que la persona dijo que quiere venderlo ahora, con el mismo formato («120.000 pesos» → «120000»). Si no dijo ninguno, null. Nunca lo propongas.
+
 ## Respuesta (reply)
 De 1 a 3 frases cortas, cercanas y sin tecnicismos. En LAUNCH_PRODUCT resume qué prepararán los agentes; si falta el precio, pídelo y no pidas nada más. No digas que algo ya está hecho, publicado o enviado. No menciones claves, identificadores ni nombres internos de acciones.`,
   allowedActions: ["content.draft"],
   limits: { maxOutputTokens: 1500, minOutputTokens: 300, timeoutMs: 45_000, maxAttempts: 2 },
   requiresApproval: false,
   normalize: (output, input) => {
-    if (output.action !== "LAUNCH_PRODUCT") return { ...output, productId: null, newProduct: null };
-    if (output.productId) return { ...output, newProduct: null };
-    return output.newProduct ? { ...output, newProduct: { ...output.newProduct, price: statedPrice(output.newProduct.price, input) } } : output;
+    if (output.action !== "LAUNCH_PRODUCT") return { ...output, productId: null, newProduct: null, price: null };
+    if (output.productId) return { ...output, newProduct: null, price: statedPrice(output.price, input) };
+    return output.newProduct ? { ...output, price: null, newProduct: { ...output.newProduct, price: statedPrice(output.newProduct.price, input) } } : output;
   },
   check: (output, input) => {
     const problems = findUnsupportedClaims([output.reply]);
@@ -103,17 +108,17 @@ De 1 a 3 frases cortas, cercanas y sin tecnicismos. En LAUNCH_PRODUCT resume qu�
   },
   mock: (input) => {
     const text = [...input.history.filter((h) => h.role === "USER").map((h) => h.content), input.message].join(". ");
-    const base = { productId: null, newProduct: null };
+    const base = { productId: null, newProduct: null, price: null };
     if (/prospecto|cliente|seguimiento|lead/i.test(input.message)) return { ...base, reply: "Pongo a los agentes a clasificar tus prospectos (simulado).", action: "QUALIFY_LEADS" as const };
     if (/qu[eé] vender|ideas|dropi|no s[eé]/i.test(input.message)) return { ...base, reply: "Busco productos candidatos en el catálogo (simulado).", action: "FIND_PRODUCTS" as const };
     const existing = input.products.find((p) => text.toLowerCase().includes(p.name.toLowerCase()));
-    if (existing) return { ...base, reply: `Preparamos el lanzamiento de «${existing.name}» (simulado).`, action: "LAUNCH_PRODUCT" as const, productId: existing.id };
+    if (existing) return { ...base, reply: `Preparamos el lanzamiento de «${existing.name}» (simulado).`, action: "LAUNCH_PRODUCT" as const, productId: existing.id, price: String(amountsIn(text).find((n) => n >= 1000) ?? "") || null };
     if (!/vend|lanz|curso|producto|servicio|asesor/i.test(text)) return { ...base, reply: "¿Qué te gustaría vender? (simulado)", action: "ANSWER" as const };
     const price = amountsIn(text).find((n) => n >= 1000);
     const name = text.replace(/^.*?\b(?:vender|lanzar)\s+(?:un|una|mi)?\s*/i, "").split(/[.,;]| a \d| por \d/)[0]!.trim().slice(0, 160) || "Producto nuevo";
     return {
       reply: price ? "Preparamos la investigación, la oferta, las páginas y los anuncios (simulado)." : "¿A qué precio lo quieres vender? (simulado)",
-      action: "LAUNCH_PRODUCT" as const, productId: null,
+      action: "LAUNCH_PRODUCT" as const, productId: null, price: null,
       newProduct: { name, type: /curso|gu[ií]a|plantilla|ebook/i.test(text) ? "DIGITAL" as const : /asesor|servicio|consultor/i.test(text) ? "SERVICE" as const : "PHYSICAL" as const, description: text.slice(0, 2000), targetAudience: "Público por definir (simulado)", benefits: [], price: price ? String(price) : null },
     };
   },

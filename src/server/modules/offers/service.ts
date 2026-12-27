@@ -6,9 +6,11 @@ import { audit } from "@/server/audit";
 import { db, type Tx } from "@/server/db";
 import { ForbiddenError, NotFoundError, parseInput, PolicyError, ValidationError } from "@/server/errors";
 import { cancelPendingApprovals, requestApproval } from "@/server/modules/approvals/requests";
+import { sellingFacts } from "@/server/modules/products/selling-facts";
 import { runAgent, type RunnerDeps } from "@/server/modules/agents/runner";
 import type { OfferFacts } from "@/server/modules/agents/definitions/shared";
 import { formatMoney } from "@/lib/format";
+import { dec } from "@/lib/money";
 import { assertCan, type TenantContext } from "@/server/permissions";
 import { currency, id, money, optionalDate, optionalId, optionalText, requiredText } from "@/server/validation";
 
@@ -215,6 +217,31 @@ export async function renameOffer(ctx: TenantContext, offerId: string, rawName: 
   });
 }
 
+/**
+ * Lleva la oferta del producto al precio que la persona acaba de confirmar: copia la última versión con el
+ * precio nuevo y, si ya había una versión aprobada, solicita la aprobación de esta. Devuelve la aprobación
+ * pendiente (null si no hace falta o si la regla del dueño ya la aprobó).
+ */
+export async function repriceProductOffer(ctx: TenantContext, productId: string, price: string): Promise<{ pendingApprovalId: string | null }> {
+  if (ctx.actorType !== "USER") throw new ForbiddenError("El precio lo decide una persona.");
+  const state = await findFlowOfferState(ctx, productId);
+  if (!state?.latest) return { pendingApprovalId: null };
+  const { offer, latest } = state;
+  const samePrice = dec(latest.price).equals(dec(price));
+  if (samePrice && (latest.id === offer.currentVersionId || !offer.currentVersionId)) return { pendingApprovalId: null };
+  if (!samePrice) {
+    await createOfferVersion(ctx, offer.id, {
+      valueProposition: latest.valueProposition, customerSegment: latest.customerSegment, price, currency: latest.currency,
+      bundleDescription: latest.bundleDescription, addOns: latest.addOns, purchaseConditions: latest.purchaseConditions, guarantee: latest.guarantee,
+      changeNote: "Precio confirmado al lanzar desde el Centro de mando.",
+    }, { agentRunId: latest.agentRunId ?? undefined, simulated: latest.simulated });
+  }
+  // Sin versión aprobada, el propio lanzamiento sigue con el estratega y la aprobación.
+  if (!offer.currentVersionId) return { pendingApprovalId: null };
+  const approval = await submitOfferForApproval(ctx, offer.id);
+  return { pendingApprovalId: approval.status === "PENDING" ? approval.id : null };
+}
+
 interface VersionOrigin {
   agentRunId?: string;
   simulated?: boolean;
@@ -368,12 +395,10 @@ export async function draftOfferVersionWithAgent(ctx: TenantContext, offerId: st
     product: {
       name: product.name,
       type: product.type,
-      description: product.description,
+      ...sellingFacts(product),
       price: latest.price.toString(),
       currency: latest.currency,
       unitCost: product.unitCost.toString(),
-      features: product.features.filter((f) => f.kind === "FEATURE").map((f) => f.text),
-      benefits: product.features.filter((f) => f.kind === "BENEFIT").map((f) => f.text),
     },
     audience: latest.customerSegment,
     findings: findings.map((f) => `[${f.kind}] ${f.statement}`.slice(0, 1000)),

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { formToObject, runAction, type ActionState } from "@/server/actions";
-import { approveLaunch, sendMessage, setAutopilot, startLaunch } from "@/server/modules/command-center/service";
+import { answerLaunchQuestions, approveLaunch, confirmLaunchEstimates, sendMessage, setAutopilot, startLaunch } from "@/server/modules/command-center/service";
 import { requestMedia } from "@/server/modules/media/service";
 import { cancelWorkflow, requestAdjustments, retryWorkflow } from "@/server/modules/workflows/engine";
 import { requireTenant } from "@/server/tenancy";
@@ -34,6 +34,24 @@ export async function approveLaunchAction(workflowId: string, _prev: ActionState
     const message = await approveLaunch(tenant, workflowId, formToObject(formData));
     revalidatePath("/", "layout");
     return message;
+  });
+}
+
+export async function answerQuestionsAction(workflowId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  const tenant = await requireTenant();
+  return runAction(formData, async () => {
+    await answerLaunchQuestions(tenant, workflowId, formToObject(formData));
+    revalidatePath(PATH);
+    return "Guardado. Los agentes están mejorando la página con tus respuestas.";
+  });
+}
+
+export async function confirmEstimatesAction(workflowId: string, _prev: ActionState, formData: FormData): Promise<ActionState> {
+  const tenant = await requireTenant();
+  return runAction(formData, async () => {
+    await confirmLaunchEstimates(tenant, workflowId);
+    revalidatePath(PATH);
+    return "Confirmado.";
   });
 }
 

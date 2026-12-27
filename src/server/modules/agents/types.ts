@@ -18,6 +18,7 @@ export type AgentKey =
   | "product-scout"
   | "launch-researcher"
   | "vsl-writer"
+  | "page-editor"
   | "command-coordinator"
   | "task-coordinator";
 

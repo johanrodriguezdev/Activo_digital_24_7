@@ -4,9 +4,12 @@ import { after, connection } from "next/server";
 import { cache } from "react";
 import { SalesPageView } from "@/components/sales-page-view";
 import { EVENT, recordPublicEvent } from "@/server/modules/funnels/analytics";
+import { MAX_UNITS } from "@/server/modules/funnels/order-capture";
+import { ORDER_FORM_LINK } from "@/server/modules/sales-pages/content";
 import { THEMES } from "@/server/modules/sales-pages/design";
 import { getPublishedPage, NEXT_STEP_LINK, publicPagePath } from "@/server/modules/sales-pages/service";
 import { LeadForm } from "../../lead-form";
+import { OrderForm } from "../../order-form";
 import { readVisitor } from "../../visitor";
 
 // Página pública: sin sesión. Solo muestra páginas publicadas cuya oferta aprobada sigue siendo coherente.
@@ -67,24 +70,20 @@ export default async function PublicSalesPage({ params, searchParams }: Props) {
         brand={page.organizationName}
         funnelSteps={page.funnelSteps}
         // Sin paso siguiente publicado, el botón «siguiente» (y el «No, gracias») no se muestra: nunca vuelve a esta página.
-        resolveLink={(section) => (section.content.ctaUrl === NEXT_STEP_LINK && !page.nextStepPath ? null : `${basePath}/ir/${section.id}${visitor.carry}`)}
+        resolveLink={(section) => {
+          if (section.content.ctaUrl === ORDER_FORM_LINK) return ORDER_FORM_LINK; // baja en la misma página, sin recargarla
+          return section.content.ctaUrl === NEXT_STEP_LINK && !page.nextStepPath ? null : `${basePath}/ir/${section.id}${visitor.carry}`;
+        }}
         stickyCta
         productImageSrc={(assetId) => `${basePath}/imagen/${encodeURIComponent(assetId)}`}
-        renderLeadForm={(section) => (
-          <LeadForm
-            orgSlug={orgSlug}
-            pageSlug={pageSlug}
-            sectionId={section.id}
-            ctaLabel={section.content.ctaLabel ?? "Enviar"}
-            askPhone={section.content.askPhone}
-            marketingOptIn={section.content.marketingOptIn}
-            organizationName={page.organizationName}
-            privacyPolicyUrl={page.privacyPolicyUrl}
-            hidden={hidden}
-            inputClass={theme.input}
-            mutedClass={theme.muted}
-          />
-        )}
+        renderLeadForm={(section, style) => {
+          const common = {
+            orgSlug, pageSlug, sectionId: section.id, ctaLabel: section.content.ctaLabel ?? "Enviar", organizationName: page.organizationName,
+            privacyPolicyUrl: page.privacyPolicyUrl, hidden, inputClass: style.input, mutedClass: style.muted,
+          };
+          if (section.content.orderForm) return page.offer ? <OrderForm {...common} price={page.offer.price} currency={page.offer.currency} maxUnits={MAX_UNITS} /> : null;
+          return <LeadForm {...common} askPhone={section.content.askPhone} marketingOptIn={section.content.marketingOptIn} />;
+        }}
       />
       <footer className={`border-t border-current/10 px-4 py-6 text-center text-xs ${theme.muted}`}>
         {page.organizationName}

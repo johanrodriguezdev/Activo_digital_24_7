@@ -208,7 +208,7 @@ Ver ADR-009. Resumen:
 - **Flujos**: los usa el Centro de mando (ADR-013).
 
 ### ADR-013 — Centro de mando y motor de lanzamientos (2026-12-26)
-- **Pasos**: `research` → `copy` y `build` a la vez → `media` y `tech` → `review`. La definición es pura (`workflows/definition.ts`) y cada agente de paso vive en su archivo (`workflows/agents/*`), con entrada y salida Zod que valida el motor.
+- **Pasos**: `research` → `copy` y `build` a la vez → `quality` (tras `build`) y `media` → `tech` → `review`. `quality` critica cada página, la hace reescribir hasta dos veces y devuelve preguntas para la persona sobre datos que faltan. La definición es pura (`workflows/definition.ts`) y cada agente de paso vive en su archivo (`workflows/agents/*`), con entrada y salida Zod que valida el motor.
 - **Ejecución**: cada paso es una tarea `workflow.step`; al terminar encola los que quedan libres con una clave de idempotencia. `review` no se ejecuta nunca: lo resuelve una persona.
 - **Constructor**: reutiliza `sales-page-flow`. Si el embudo lo continúa otra tarea o espera una aprobación, el paso queda en espera y `wakeWorkflowForFlow` lo reanuda. Si un paso del embudo falla, se repite solo una vez.
 - **Coordinador**: el modelo elige una acción de una lista cerrada y el código la ejecuta. Crear, gastar y publicar exigen un botón de la persona. «Empezar» aprueba por adelantado la oferta a ese precio.

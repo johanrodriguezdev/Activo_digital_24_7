@@ -6,6 +6,7 @@ import { NotFoundError, PolicyError } from "@/server/errors";
 import { launchResearchSchema } from "@/server/modules/agents/definitions/launch-researcher";
 import { runAgent } from "@/server/modules/agents/runner";
 import { createOfferInTx, findFlowOfferState } from "@/server/modules/offers/service";
+import { sellingFacts } from "@/server/modules/products/selling-facts";
 import type { TenantContext } from "@/server/permissions";
 import { defineStepAgent } from "../types";
 
@@ -19,9 +20,7 @@ export async function launchProductFacts(ctx: TenantContext, productId: string) 
   return {
     product,
     facts: {
-      name: product.name, type: product.type, description: product.description?.slice(0, 4000) ?? null, price: product.price.toString(), currency: product.currency,
-      features: product.features.filter((f) => f.kind === "FEATURE").map((f) => f.text),
-      benefits: product.features.filter((f) => f.kind === "BENEFIT").map((f) => f.text),
+      name: product.name, type: product.type, price: product.price.toString(), currency: product.currency, ...sellingFacts(product),
     },
   };
 }
@@ -60,7 +59,7 @@ export const researchAgent = defineStepAgent({
       if (!existing) {
         await createOfferInTx(ctx, {
           name: product.name.slice(0, 200), productId, researchId: research.id,
-          valueProposition: (product.description?.trim() || out.summary).slice(0, 3000),
+          valueProposition: (facts.description || out.summary).slice(0, 3000),
           customerSegment: out.audience.slice(0, 1000),
           price: product.price.toString(), currency: product.currency, guarantee: null,
         }, tx);

@@ -229,7 +229,8 @@ export async function requestAdjustments(ctx: TenantContext, workflowId: string,
     const latest = latestSteps(workflow.steps);
     await tx.workflowStep.updateMany({ where: { workflowId, key: "review", status: "WAITING_APPROVAL" }, data: { status: "SKIPPED", feedback, finishedAt: new Date() } });
     await tx.workflowStep.createMany({
-      data: withDependents(starts).map((key) => {
+      // Un lanzamiento anterior al editor de calidad no tiene ese paso: se rehacen los suyos.
+      data: withDependents(starts).filter((key) => latest.has(key)).map((key) => {
         const before = latest.get(key)!;
         return { organizationId: ctx.organizationId, workflowId, key, revision: before.revision + 1, dependsOn: before.dependsOn, feedback: starts.includes(key) ? feedback : null };
       }),

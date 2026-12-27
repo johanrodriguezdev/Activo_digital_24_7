@@ -475,6 +475,9 @@ model Organization {
   requireApprovalToPublish   Boolean  @default(true)
   // URL de la política de privacidad; obligatoria para publicar formularios de captación.
   privacyPolicyUrl           String?
+  // Contacto de la política básica alojada por la app (se usa si no hay URL propia).
+  privacyContactEmail        String?
+  privacyContactAddress      String?
   // Modo dueño único (regla sole-owner:v1): solo se aplica con exactamente 1 miembro que pueda aprobar.
   soleOwnerMode              Boolean  @default(true)
   soleOwnerAutoApproveOffers Boolean  @default(true)

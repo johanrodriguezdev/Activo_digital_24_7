@@ -54,13 +54,14 @@ const AGENT_ICON: Record<string, LucideIcon> = {
   "task-coordinator": Workflow,
   "launch-researcher": FlaskConical,
   "vsl-writer": PenLine,
+  "page-editor": ShieldCheck,
   "command-coordinator": MessagesSquare,
 };
 
 /** Agentes agrupados por el tramo de la ruta a la venta en el que ayudan. */
 const STAGES: { title: string; description: string; keys: string[] }[] = [
   { title: "Investigar el mercado", description: "Antes de decidir qué vender.", keys: ["product-scout", "launch-researcher", "market-researcher", "opportunity-analyst"] },
-  { title: "Preparar la oferta y la página", description: "Del producto a una página de venta revisada.", keys: ["offer-strategist", "funnel-planner", "page-designer", "copywriter", "vsl-writer", "claims-reviewer"] },
+  { title: "Preparar la oferta y la página", description: "Del producto a una página de venta revisada.", keys: ["offer-strategist", "funnel-planner", "page-designer", "copywriter", "page-editor", "vsl-writer", "claims-reviewer"] },
   { title: "Atraer y vender", description: "Campañas, clasificación de compradores, conversaciones y seguimientos.", keys: ["campaign-assistant", "offer-complements", "lead-qualifier", "sales-assistant", "followup-assistant", "followup-sequence"] },
   { title: "Medir y coordinar", description: "Lectura de resultados y flujos de varios agentes.", keys: ["command-coordinator", "results-analyst", "task-coordinator"] },
 ];

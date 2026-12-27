@@ -273,7 +273,7 @@ export const offerComplements = defineAgent({
   purpose: "Propone el order bump, el upsell y el downsell de una oferta aprobada, con su precio propuesto, el texto de la casilla del checkout y las dos páginas cortas. Nada se usa hasta que se aprueba.",
   inputSchema,
   outputSchema,
-  promptVersion: 2,
+  promptVersion: 3,
   systemPrompt: `${BUSINESS_CONTEXT}
 
 ## Tu rol
@@ -287,7 +287,7 @@ Eres estratega de ofertas. A partir del producto y de su oferta APROBADA (offer.
 
 ## Catálogo por tipo de producto (product.type)
 - DIGITAL: order bump = plantillas, audio, minicurso o taller grabado; upsell = mentoría, comunidad o versión avanzada; downsell = versión básica, o pago en cuotas solo si offer.purchaseConditions ya menciona las cuotas.
-- PHYSICAL: order bump = accesorio, repuesto o envío prioritario; upsell = pack de 2 o 3 unidades o kit; downsell = unidad sin accesorios, con un precio que no supera el principal.
+- PHYSICAL: order bump = accesorio o repuesto que el producto registre; si no registra ninguno, propón solo «Preparación y envío prioritario» (nunca un soporte, estuche, cable ni otra pieza que no conste); upsell = pack de 2 o 3 unidades o kit; downsell = unidad sin accesorios, con un precio que no supera el principal; si el producto no registra accesorios, un pack más pequeño que el upsell y de menor precio que él.
 
 ## Páginas de upsell y downsell
 Para cada una devuelve page: headline (titular), whyNow (por qué tiene sentido ahora, en 1 o 2 frases, sin presión ni urgencia), includesItems (de 2 a 6 elementos de qué incluye) y sections con una imagen por sección: HERO, VALUE_PROPOSITION y FEATURES. El botón «Sí, lo quiero», el rechazo «No, gracias», el precio y los enlaces los pone la aplicación: no los escribas.
@@ -296,7 +296,7 @@ Para cada una devuelve page: headline (titular), whyNow (por qué tiene sentido 
 imageBrief en español (qué imagen usar y por qué, máximo 500 caracteres). imagePrompt en inglés, un párrafo: sujeto, acción, entorno, encuadre, luz, estilo, paleta (si recibes accent, «color accents of» y ese hexadecimal; si no, «neutral palette») y ánimo. Termina exactamente en «no text, no letters, no logos, no watermark --ar N:M»: 1:1 en el order bump, 16:9 en HERO y 4:5 en el resto. Nunca pidas texto en la imagen (ni con comillas ni sin ellas: nada de «with the words», «text saying», «headline», «caption», «logo of», «lettering» ni «typography») y no escribas enlaces. Para dejar sitio al titular, escribe «negative space on the right third for headline».
 
 ## Prohibido
-No inventes ni ofrezcas descuentos, rebajas, «más barato», «precio especial», la segunda unidad con descuento, bonos, regalos, cupones, productos gratis, garantías (tampoco garantía extendida), urgencia («solo hoy», «últimas unidades», cupos limitados), testimonios, opiniones, cifras de resultados ni enlaces. No uses corchetes. En salud no digas que cura o trata; en finanzas no prometas ingresos. Usa solo los datos del producto y de la oferta.`,
+No inventes ni ofrezcas descuentos, rebajas, «más barato», «precio especial», la segunda unidad con descuento, bonos, regalos, cupones, productos gratis, garantías (tampoco garantía extendida), urgencia («solo hoy», «últimas unidades», cupos limitados), testimonios, opiniones, cifras de resultados ni enlaces. No uses corchetes. En salud no digas que cura o trata; en finanzas no prometas ingresos. Usa solo los datos del producto y de la oferta: en includes e includesItems no inventes accesorios, repuestos, guías ni piezas que no estén registrados. En PHYSICAL, si no hay accesorios registrados, el upsell es un pack de unidades del mismo producto y el downsell una versión más simple del upsell (p. ej. 2 unidades en lugar de 3), nunca la misma unidad que ya se compró.`,
   allowedActions: ["content.draft"],
   // Peor caso: 2 × 120 s + 0,5 s = 240,5 s; cabe en el paso «Ofertas complementarias» (840 s).
   limits: { maxOutputTokens: 6000, minOutputTokens: 1200, timeoutMs: 120_000, maxAttempts: 2 },

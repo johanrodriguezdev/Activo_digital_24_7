@@ -5,11 +5,14 @@ import type { CampaignStatus, SalesPageFlowStatus, SalesPageKind, SalesPageStatu
 import { label } from "@/lib/labels";
 import { audit } from "@/server/audit";
 import { db, type Tx } from "@/server/db";
+import { dec } from "@/lib/money";
 import { AppError, ForbiddenError, NotFoundError, parseInput, PolicyError, ValidationError } from "@/server/errors";
 import { runAgent, type RunnerDeps } from "@/server/modules/agents/runner";
 import { deterministicReviewWarnings, type ReviewSection } from "@/server/modules/agents/definitions/claims-review";
 import { decideApproval, type ApprovalDecisionResult } from "@/server/modules/approvals/service";
 import { FUNNEL_CAMPAIGN_KINDS, insertFunnelCampaign } from "@/server/modules/campaigns/service";
+import { addOrderForms } from "@/server/modules/sales-pages/order-form";
+import { sellingFacts } from "@/server/modules/products/selling-facts";
 import { cashOnDeliveryFor, followupChannels } from "@/server/modules/followup-sequences/schema";
 import { findSequenceId, flowSequenceSummary, insertFlowSequence } from "@/server/modules/followup-sequences/service";
 import { insertComplementSteps, insertFunnelFromTemplate, mainStepIndex } from "@/server/modules/funnels/service";
@@ -471,7 +474,7 @@ const agentFailed = (result: { status: string; error: string | null; runId: stri
   simulated: result.simulated,
 });
 
-async function productFacts(ctx: TenantContext, productId: string) {
+export async function productFacts(ctx: TenantContext, productId: string) {
   const product = await db.product.findFirstOrThrow({
     where: { id: productId, organizationId: ctx.organizationId },
     include: { features: { orderBy: { position: "asc" } } },
@@ -479,17 +482,15 @@ async function productFacts(ctx: TenantContext, productId: string) {
   const facts = {
     name: product.name,
     type: product.type,
-    description: product.description,
+    ...sellingFacts(product),
     price: product.price.toString(),
     currency: product.currency,
-    features: product.features.filter((f) => f.kind === "FEATURE").map((f) => f.text).slice(0, 30),
-    benefits: product.features.filter((f) => f.kind === "BENEFIT").map((f) => f.text).slice(0, 30),
   };
   return {
     product,
     facts,
     /** Con abastecimiento, plazos y lugar de envío (diseñador y recomendador de embudo). */
-    designFacts: { ...facts, sourcing: product.sourcing, leadTimeMinDays: product.leadTimeMinDays, leadTimeMaxDays: product.leadTimeMaxDays, shipsFromCountry: product.shipsFromCountry },
+    designFacts: { ...facts, sourcing: product.sourcing, leadTimeMinDays: product.leadTimeMinDays, leadTimeMaxDays: product.leadTimeMaxDays, shipsFromCountry: product.shipsFromCountry, cashOnDelivery: cashOnDeliveryFor(product) },
   };
 }
 
@@ -531,9 +532,17 @@ async function reportProgress(ctx: TenantContext, flowId: string, steps: FlowSte
   if (count === 0) throw new PolicyError(NOT_RUNNING);
 }
 
+async function currentOfferPrice(ctx: TenantContext, versionId: string) {
+  return (await db.offerVersion.findFirstOrThrow({ where: { id: versionId, organizationId: ctx.organizationId }, select: { price: true } })).price;
+}
+
 /** Paso 1: oferta. Reutiliza una oferta existente cuando puede; si no, crea una con los datos del producto y la propone el estratega. */
 async function runOfferStep({ ctx, flow, deps }: StepRun): Promise<StepOutcome & { offerId?: string }> {
   const state = await findFlowOfferState(ctx, flow.productId);
+  if (state?.offer.currentVersionId && state.latest && state.pendingApprovalId && !dec(state.latest.price).equals(dec(await currentOfferPrice(ctx, state.offer.currentVersionId)))) {
+    // La persona cambió el precio al lanzar y falta aprobarlo: no se construye con el precio anterior.
+    return { status: "SKIPPED", offerId: state.offer.id, message: `«${state.offer.name}» tiene un precio nuevo pendiente de aprobación.` };
+  }
   if (state?.offer.currentVersionId) {
     const message = `Se usa la oferta aprobada «${state.offer.name}».`;
     return { status: "SKIPPED", message, offerId: state.offer.id, also: [{ key: "approval", status: "SKIPPED", message }] };
@@ -547,12 +556,12 @@ async function runOfferStep({ ctx, flow, deps }: StepRun): Promise<StepOutcome &
     const { count } = await db.salesPageFlow.updateMany({ where: { id: flow.id, organizationId: ctx.organizationId, status: "RUNNING" }, data: { offerId } });
     if (count === 0) throw new PolicyError(NOT_RUNNING);
   } else {
-    const { product } = await productFacts(ctx, flow.productId);
+    const { product, facts } = await productFacts(ctx, flow.productId);
     offerId = await db.$transaction(async (tx) => {
       const offer = await createOfferInTx(ctx, {
         name: product.name.slice(0, 200),
         productId: product.id,
-        valueProposition: (product.description?.trim() || "Propuesta de valor por definir").slice(0, 3000),
+        valueProposition: (facts.description || "Propuesta de valor por definir").slice(0, 3000),
         customerSegment: (product.targetAudience?.trim() || "Público por definir").slice(0, 1000),
         price: product.price.toString(),
         currency: product.currency,
@@ -724,6 +733,7 @@ async function runDesignStep({ ctx, flow, steps, deps }: StepRun): Promise<StepO
       ? (await tx.salesPage.findMany({ where: { funnelId: created.funnel.id, organizationId: ctx.organizationId }, select: { id: true } })).map((p) => p.id)
       : [page.id];
     await attachProductImages(ctx, product.id, pageIds, tx);
+    if (cashOnDeliveryFor(product)) await addOrderForms(ctx, pageIds, tx);
     const next = setStep(steps, "design", { status: "SUCCEEDED", message, agentRunId: runId, simulated, finishedAt, error: undefined });
     // Condicional: si otro proceso ya enlazó una página, o el flujo se canceló entretanto, se revierte lo
     // creado (nunca dos páginas o embudos por flujo, ninguno en un flujo cancelado).

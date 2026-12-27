@@ -4,12 +4,13 @@ import { randomUUID } from "node:crypto";
 import { redirect } from "next/navigation";
 import { formToObject } from "@/server/actions";
 import { captureLead, type CaptureResult } from "@/server/modules/funnels/capture";
+import { captureOrder } from "@/server/modules/funnels/order-capture";
 import { getPublishedPage } from "@/server/modules/sales-pages/service";
 import { readVisitor } from "./visitor";
 
 export type LeadFormState = Extract<CaptureResult, { status: "error" }> | { status: "ok"; redirectTo: null } | null;
 
-/** Envío del formulario público de captación (sin sesión). */
+/** Envío de los formularios públicos (sin sesión): captación o pedido contra entrega, según la sección guardada. */
 export async function submitLeadAction(_prev: LeadFormState, formData: FormData): Promise<LeadFormState> {
   const raw = formToObject(formData);
   const str = (key: string) => (typeof raw[key] === "string" ? (raw[key] as string) : "");
@@ -23,7 +24,10 @@ export async function submitLeadAction(_prev: LeadFormState, formData: FormData)
   });
   let result: CaptureResult;
   try {
-    result = await captureLead(page, str("sectionId"), raw, { ip: visitor.ip, test: visitor.test, utm: visitor.utm, orgSlug: str("orgSlug") });
+    const isOrder = page.sections.some((s) => s.id === str("sectionId") && s.content.orderForm);
+    result = isOrder
+      ? await captureOrder(page, str("sectionId"), raw, { ip: visitor.ip, test: visitor.test, utm: visitor.utm })
+      : await captureLead(page, str("sectionId"), raw, { ip: visitor.ip, test: visitor.test, utm: visitor.utm, orgSlug: str("orgSlug") });
   } catch (error) {
     const errorId = randomUUID().slice(0, 8);
     console.error(`[lead-form-error ${errorId}]`, error);

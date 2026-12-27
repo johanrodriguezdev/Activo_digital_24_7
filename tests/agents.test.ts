@@ -256,7 +256,7 @@ describe("diseñador de página y revisor de afirmaciones", () => {
     // VALUE_PROPOSITION es de la plantilla y venía encendida: se conserva. Las añadidas entran apagadas.
     expect(fixed.sections.find((s) => s.type === "VALUE_PROPOSITION")).toEqual({ type: "VALUE_PROPOSITION", enabled: true });
     expect(fixed.sections.filter((s) => s.type !== "HERO" && s.type !== "VALUE_PROPOSITION").every((s) => !s.enabled)).toBe(true);
-    expect(fixed.design).toEqual({ theme: "claro", font: "serif", width: "normal", accent: "#4f46e5" });
+    expect(fixed.design).toEqual({ theme: "premium", font: "serif", width: "normal", accent: "#4f46e5" });
     expect(fixed.rationale).toContain("Ajustado");
     // Plantilla no permitida: se usa la de por defecto del tipo de producto (venta-pas desde el diseñador v7).
     expect(designer.normalize!({ ...messy, template: "captacion" }, input)).toMatchObject({ template: "venta-pas" });

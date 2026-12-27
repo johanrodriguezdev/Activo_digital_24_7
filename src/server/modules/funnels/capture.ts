@@ -44,7 +44,7 @@ export async function captureLead(
   meta: { ip: string; test: boolean; utm: Utm; orgSlug: string },
   now = new Date(),
 ): Promise<CaptureResult> {
-  const section = page.sections.find((s) => s.id === sectionId && s.type === "LEAD_FORM");
+  const section = page.sections.find((s) => s.id === sectionId && s.type === "LEAD_FORM" && !s.content.orderForm);
   if (!section) return { status: "error", message: "Este formulario ya no está disponible." };
   const redirectTo = page.nextStepPath ? `${page.nextStepPath}${carryParams(meta.utm, meta.test)}` : null;
 

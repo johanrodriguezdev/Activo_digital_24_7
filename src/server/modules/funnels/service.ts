@@ -7,7 +7,7 @@ import { ForbiddenError, NotFoundError, parseInput, parseListInput, PolicyError,
 import { assertCan, type TenantContext } from "@/server/permissions";
 import { boolFromForm, id, idList, optionalId, optionalText, optionalUrl, requiredText, type BulkResult } from "@/server/validation";
 import { applyLayout, assertOfferOfProduct, deletePagesTx, freeSlug, getSalesPage, insertSalesPage, isUniqueViolation, pageDeletionBlockers, pagePublishProblems, requestPublish, slugSchema, type PageLayout } from "../sales-pages/service";
-import { isEstimateWarning, readContent, type SectionContent } from "../sales-pages/content";
+import { isCheckoutButton, isEstimateWarning, readContent } from "../sales-pages/content";
 import { designInputSchema, readDesign } from "../sales-pages/design";
 import { funnelTemplate, pageTemplate, templateSections, templateSectionTypes } from "../sales-pages/templates";
 import { pageEventStats, rate } from "./analytics";
@@ -158,9 +158,6 @@ const checkoutUrlSchema = z.object({
 });
 
 /** Secciones de una página de venta cuyo botón lleva al pago o al pedido. */
-function isCheckoutButton(type: string, content: SectionContent): boolean {
-  return type === "CTA" || ((type === "HERO" || type === "PRICING") && Boolean(content.ctaLabel));
-}
 
 /**
  * Pone el enlace de pago o de pedido (https) en los botones de compra de las páginas de venta en borrador

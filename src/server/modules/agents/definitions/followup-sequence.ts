@@ -19,6 +19,7 @@ import {
 import { findUnsupportedClaims } from "../guards";
 import { daysMentioned, FORBIDDEN_ESTIMATE, findUrgency, findUrls, markerProblems, offendingExcerpt, REWARD_PATTERN, stripMarkers } from "../honesty";
 import { findSensitiveClaims } from "../sensitive-claims";
+import { formatPriceMentions } from "@/lib/format";
 import { defineAgent } from "../types";
 import { allowedClaims, BUSINESS_CONTEXT, offerFactsSchema, productDesignFactsSchema } from "./shared";
 
@@ -50,7 +51,7 @@ export const followupSequence = defineAgent({
     messages: z.array(followupMessageSchema).length(FOLLOWUP_MESSAGES, "La secuencia lleva exactamente 5 mensajes."),
     estimates: z.array(followupEstimateSchema).max(10),
   }),
-  promptVersion: 2,
+  promptVersion: 3,
   systemPrompt: `${BUSINESS_CONTEXT}
 
 ## Tu rol
@@ -84,7 +85,7 @@ No inventes testimonios, opiniones, «clientes satisfechos», cifras, descuentos
   mock: (input) => ({ messages: mockMessages(input), estimates: [] }),
   // Correcciones de forma: orden por posición (1 a 5), sin asunto en WhatsApp, recortes y fuera las
   // estimaciones que no son operativas. No cambia canales ni propósitos: eso lo rechaza `check`.
-  normalize: (output) => ({
+  normalize: (output, input) => ({
     messages: [...output.messages]
       .sort((a, b) => a.position - b.position)
       .map((m, i) => ({
@@ -92,7 +93,7 @@ No inventes testimonios, opiniones, «clientes satisfechos», cifras, descuentos
         position: i + 1,
         timing: m.timing.trim(),
         subject: m.channel === "WHATSAPP" ? "" : m.subject.trim(),
-        body: m.body.trim(),
+        body: formatPriceMentions(m.body.trim(), input.offer.price, input.offer.currency),
       })),
     estimates: output.estimates
       .filter((e) => e.value.trim() && !FORBIDDEN_ESTIMATE.test(e.value))

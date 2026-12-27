@@ -247,8 +247,10 @@ function SectionEditor({ page, section, index, total, open }: { page: SalesPageD
           {fields.form ? (
             <>
               <TextField name="ctaLabel" label="Texto del botón de envío" defaultValue={c.ctaLabel} className="sm:col-span-2" />
+              {c.orderForm ? <p className="text-xs/5 text-slate-500 sm:col-span-2">Pedido contra entrega: pide nombre, celular, ciudad, dirección y cantidad, y registra un pedido pendiente.</p> : <>
               <CheckboxField name="askPhone" label="Pedir teléfono (obligatorio)" defaultChecked={c.askPhone} />
               <CheckboxField name="marketingOptIn" label="Ofrecer casilla opcional de novedades por email" defaultChecked={c.marketingOptIn} />
+              </>}
             </>
           ) : null}
           <div className="flex justify-end sm:col-span-2"><SubmitButton variant="secondary">Guardar sección</SubmitButton></div>

@@ -1,6 +1,7 @@
 import { revalidatePath } from "next/cache";
 import type { NextRequest } from "next/server";
 import { assertBodyLimit, assertSameOriginMutation, errorResponse, HttpError, jsonFromState, MAX_UPLOAD_REQUEST_BYTES } from "@/server/http";
+import { placeLaunchPhotos } from "@/server/modules/command-center/service";
 import { addProductImageUpload } from "@/server/modules/products/images";
 import { hitRateLimit } from "@/server/rate-limit";
 import { getTenantOrNull } from "@/server/tenancy";
@@ -38,6 +39,11 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/product
       fileName: file.name,
       altText: typeof altText === "string" ? altText : null,
     });
+    const workflowId = formData.get("workflowId");
+    if (typeof workflowId === "string" && workflowId) {
+      await placeLaunchPhotos(tenant, workflowId);
+      revalidatePath("/dashboard/command-center");
+    }
     revalidatePath(`/productos/${id}`);
     revalidatePath("/productos");
     return jsonFromState({ ok: true, message: "Imagen añadida." });

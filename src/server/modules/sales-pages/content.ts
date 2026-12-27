@@ -27,6 +27,8 @@ export const storedContentSchema = z.object({
   askPhone: z.boolean().default(false),
   /** Formulario de captación: ofrecer la casilla (sin marcar) de recibir marketing por email. */
   marketingOptIn: z.boolean().default(false),
+  /** Formulario de pedido contra entrega en una página de venta (nombre, celular y dirección). */
+  orderForm: z.boolean().default(false),
   /** Texto producido por el proveedor simulado: no publicable hasta que una persona lo reescriba. */
   simulated: z.boolean().default(false),
   /** Texto copiado de un embudo de otro producto: no publicable hasta que una persona lo revise. */
@@ -44,7 +46,7 @@ export const storedContentSchema = z.object({
 export type SectionContent = z.infer<typeof storedContentSchema>;
 
 export const EMPTY_CONTENT: SectionContent = {
-  title: null, body: null, items: [], ctaLabel: null, ctaUrl: null, mediaUrl: null, askPhone: false, marketingOptIn: false, simulated: false, needsReview: false, agentRunId: null, reviewWarnings: [], imageBrief: null, imagePrompt: null,
+  title: null, body: null, items: [], ctaLabel: null, ctaUrl: null, mediaUrl: null, askPhone: false, marketingOptIn: false, orderForm: false, simulated: false, needsReview: false, agentRunId: null, reviewWarnings: [], imageBrief: null, imagePrompt: null,
 };
 
 /**
@@ -64,6 +66,14 @@ export function isEstimateWarning(warning: string): boolean {
 
 /** Enlace especial de los botones: lleva al siguiente paso publicado del embudo. */
 export const NEXT_STEP_LINK = "#siguiente";
+
+/** Enlace especial de los botones de compra: baja al formulario de pedido contra entrega de la misma página. */
+export const ORDER_FORM_LINK = "#pedido";
+
+/** Botones que llevan a pagar o a pedir en una página de venta. */
+export function isCheckoutButton(type: string, content: SectionContent): boolean {
+  return type === "CTA" || ((type === "HERO" || type === "PRICING") && Boolean(content.ctaLabel));
+}
 
 /** Imágenes: solo https absolutas, sin espacios ni comillas. */
 export function isSafeImageUrl(value: string): boolean {
@@ -291,6 +301,7 @@ export function publishProblems({ kind = "SALES", complement = null, sections, o
     if (c.needsReview) problems.push(`La sección ${name} se copió de otro producto: revisa su texto y guárdala, o redáctala con IA.`);
     if (c.ctaUrl && !isSafeLink(c.ctaUrl)) problems.push(`La sección ${name} tiene un enlace no permitido.`);
     if (c.ctaUrl === NEXT_STEP_LINK && !hasNextStep) problems.push(`El botón de ${name} lleva al siguiente paso, pero la página no tiene un paso posterior en un embudo.`);
+    if (c.ctaUrl === ORDER_FORM_LINK && !byType.get("LEAD_FORM")?.orderForm) problems.push(`El botón de ${name} lleva al formulario de pedido, pero la página no lo tiene activo.`);
     if ([c.title, c.body, c.ctaLabel, ...c.items].some(hasPlaceholder)) problems.push(`La sección ${name} tiene texto de plantilla sin completar (entre corchetes).`);
     const hasText = Boolean(c.title || c.body || c.items.length);
     const autoFilled = s.type === "PRICING" || s.type === "LEAD_FORM" || s.type === "DECLINE" || (s.type === "TERMS" && Boolean(offer?.terms))

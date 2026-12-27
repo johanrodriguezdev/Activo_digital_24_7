@@ -49,8 +49,10 @@ export default async function AdminPage() {
                   label="URL de la política de privacidad"
                   placeholder="https://tu-dominio.com/privacidad"
                   defaultValue={org.privacyPolicyUrl}
-                  hint="Obligatoria para publicar páginas con formulario de captación. Debe ser tu propia política, revisada por quien corresponda."
+                  hint="Si tienes una política propia, revisada por quien corresponda, se enlaza en todos los formularios."
                 />
+                <TextField name="privacyContactEmail" type="email" label="Correo para temas de datos personales" defaultValue={org.privacyContactEmail} maxLength={320} hint="Sin URL propia, la app publica una política básica con este correo. Será público." />
+                <TextField name="privacyContactAddress" label="Domicilio del negocio (opcional)" defaultValue={org.privacyContactAddress} maxLength={300} />
               </FormSection>
               <FormActions><SubmitButton>Guardar configuración</SubmitButton></FormActions>
             </ActionForm>
@@ -65,7 +67,7 @@ export default async function AdminPage() {
                 { term: "Coste máximo por ejecución", value: formatUsd(org.aiMaxCostPerRunUsd, 3) },
                 { term: "Ejecuciones por persona y hora", value: formatNumber(org.aiRunsPerUserPerHour) },
                 { term: "Aprobación para publicar", value: org.requireApprovalToPublish ? "Sí" : "No" },
-                { term: "Política de privacidad", value: org.privacyPolicyUrl ?? "Sin configurar" },
+                { term: "Política de privacidad", value: org.privacyPolicyUrl ?? (org.privacyContactEmail ? "Política básica de la aplicación" : "Sin configurar") },
               ]} />
             </>
           )}

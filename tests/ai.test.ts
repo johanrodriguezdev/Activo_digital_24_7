@@ -92,6 +92,7 @@ describe("proveedor simulado y reglas de agentes", () => {
       "page-designer": { product: { name: "Café", type: "PHYSICAL", price: "30000", currency: "COP", sourcing: "DROPSHIPPING" }, offer: { headline: "Café", price: "30000", currency: "COP" } },
       "funnel-planner": { product: { name: "Asesoría", type: "SERVICE", price: "200000", currency: "COP" }, offer: { headline: "Asesoría", price: "200000", currency: "COP" } },
       "claims-reviewer": { product: { name: "Café", type: "PHYSICAL", price: "30000", currency: "COP" }, offer: { headline: "Café", price: "30000", currency: "COP" }, sections: [{ type: "HERO", title: "Café de origen", body: null, items: [], ctaLabel: "Comprar" }] },
+      "page-editor": { product: { name: "Café", type: "PHYSICAL", price: "30000", currency: "COP" }, offer: null, pageKind: "SALES", sections: [{ type: "HERO", title: "Café de origen", body: null, items: [], ctaLabel: "Comprar" }] },
       "campaign-assistant": { campaign: { name: "Lanzamiento Café", objective: "Ventas", channel: "META" }, offer: { headline: "Café", price: "30000", currency: "COP" }, kinds: ["AD"] },
       "sales-assistant": { offer: { headline: "Café", price: "30000", currency: "COP" }, conversation: [{ role: "CUSTOMER", content: "¿Cuánto cuesta?" }] },
       "followup-assistant": { contactName: "Ana", stage: "CONTACTED", lastInteractions: [], allowedChannels: [] },

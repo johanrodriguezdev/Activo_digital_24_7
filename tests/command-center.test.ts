@@ -47,7 +47,7 @@ describe("coordinador del Centro de mando", () => {
   });
 
   it("solo acepta un precio que escribió la persona", () => {
-    const out = { reply: "ok", action: "LAUNCH_PRODUCT" as const, productId: null, newProduct: product };
+    const out = { reply: "ok", action: "LAUNCH_PRODUCT" as const, productId: null, newProduct: product, price: null };
     const run = (message: string, history: { role: "USER" | "ASSISTANT"; content: string }[] = []) => commandCoordinator.normalize!(out, { ...base, message, history }).newProduct?.price;
     expect(run("Vender un curso a 120 mil")).toBe("120000");
     expect(run("Vender un curso")).toBeNull();
@@ -56,8 +56,8 @@ describe("coordinador del Centro de mando", () => {
   });
 
   it("rechaza productos que no existen y limpia lo que no toca", () => {
-    expect(commandCoordinator.check!({ reply: "ok", action: "LAUNCH_PRODUCT", productId: "otro", newProduct: null }, { ...base, message: "x" })).toHaveLength(1);
-    expect(commandCoordinator.normalize!({ reply: "ok", action: "ANSWER", productId: "p1", newProduct: product }, { ...base, message: "x" })).toMatchObject({ productId: null, newProduct: null });
+    expect(commandCoordinator.check!({ reply: "ok", action: "LAUNCH_PRODUCT", productId: "otro", newProduct: null, price: null }, { ...base, message: "x" })).toHaveLength(1);
+    expect(commandCoordinator.normalize!({ reply: "ok", action: "ANSWER", productId: "p1", newProduct: product, price: null }, { ...base, message: "x" })).toMatchObject({ productId: null, newProduct: null });
   });
 
   it("guarda la conversación, propone un plan y no crea nada hasta «Empezar»", async () => {
@@ -97,11 +97,11 @@ describe("definición del flujo", () => {
   it("libera a la vez los pasos independientes y respeta las dependencias", () => {
     expect(readySteps(rows({})).map((s) => s.key)).toEqual(["research"]);
     expect(readySteps(rows({ research: "COMPLETED" })).map((s) => s.key)).toEqual(["copy", "build"]);
-    expect(readySteps(rows({ research: "COMPLETED", copy: "FAILED", build: "COMPLETED" })).map((s) => s.key)).toEqual(["tech"]);
+    expect(readySteps(rows({ research: "COMPLETED", copy: "FAILED", build: "COMPLETED" })).map((s) => s.key)).toEqual(["quality"]);
   });
   it("un ajuste rehace el paso y los que dependen de él", () => {
     expect(withDependents(["copy"])).toEqual(["copy", "media", "review"]);
-    expect(withDependents(["build"])).toEqual(["build", "media", "tech", "review"]);
+    expect(withDependents(["build"])).toEqual(["build", "quality", "media", "tech", "review"]);
   });
 });
 
@@ -116,7 +116,7 @@ describe("motor de lanzamientos", () => {
     await drain();
     const view = await getCommandCenter(ctx, id);
     expect(view).toMatchObject({ status: "WAITING_APPROVAL", simulated: true, live: false, error: null });
-    expect(view.steps.map((s) => s.status)).toEqual(["COMPLETED", "COMPLETED", "COMPLETED", "COMPLETED", "COMPLETED", "WAITING_APPROVAL"]);
+    expect(view.steps.map((s) => s.status)).toEqual(["COMPLETED", "COMPLETED", "COMPLETED", "COMPLETED", "COMPLETED", "COMPLETED", "WAITING_APPROVAL"]);
     expect(view.result?.media?.images).toHaveLength(3);
     expect(view.result?.media?.metaAds).toMatchObject({ campaign: { status: "PAUSED" }, ad_set: { daily_budget: null } });
     expect(await db.salesPage.count({ where: { organizationId: ctx.organizationId, status: "PUBLISHED" } })).toBe(0);
@@ -199,7 +199,7 @@ describe("motor de lanzamientos", () => {
     await drain();
     const view = await getCommandCenter(ctx, id);
     expect(view.status).toBe("WAITING_APPROVAL");
-    expect(Object.fromEntries(view.steps.map((s) => [s.key, s.revision]))).toEqual({ research: 1, copy: 2, build: 1, media: 2, tech: 1, review: 2 });
+    expect(Object.fromEntries(view.steps.map((s) => [s.key, s.revision]))).toEqual({ research: 1, copy: 2, build: 1, quality: 1, media: 2, tech: 1, review: 2 });
     expect(view.result?.vsl?.scenes[0]?.voiceover).toContain("Hazlo más cercano");
     await requestAdjustments(ctx, id, { target: "PAGES", feedback: "Tono más formal" });
     await drain();

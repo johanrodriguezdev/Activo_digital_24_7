@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { SalesPageKind, SectionType } from "@/generated/prisma/enums";
+import { formatPriceMentions } from "@/lib/format";
+import { reviewSectionSchema } from "./claims-review";
 import { label } from "@/lib/labels";
 import { HUMAN_ONLY_SECTION_TYPES, isPlaceholderOnly, SOCIAL_PROOF_PLACEHOLDER } from "@/server/modules/sales-pages/content";
 import {
@@ -117,7 +119,9 @@ export const copywriter = defineAgent({
     sections: z.array(z.enum(SectionType)).min(1).max(SECTION_TYPES.length),
     tone: z.string().max(200).nullable().optional(),
     /** Ajustes que pidió la persona tras ver la versión anterior. */
-    feedback: z.string().max(1000).nullable().optional(),
+    feedback: z.string().max(4000).nullable().optional(),
+    /** Texto actual de la página, cuando se reescribe en lugar de empezar de cero. */
+    previous: z.array(reviewSectionSchema).max(20).nullable().optional(),
     funnel: z.object({
       name: z.string().max(200),
       step: z.number().int().min(1),
@@ -151,7 +155,7 @@ export const copywriter = defineAgent({
       reason: z.string(),
     })).max(10).default([]),
   }),
-  promptVersion: 10,
+  promptVersion: 13,
   systemPrompt: `${BUSINESS_CONTEXT}
 
 ## Tu rol
@@ -190,11 +194,17 @@ Secciones del método PAS:
 - MECHANISM: title con el nombre del mecanismo, body con por qué funciona cuando otras cosas fallan y de 2 a 4 items con sus pilares («Pilar: explicación»).
 - SOCIAL_PROOF: nunca escribas testimonios, citas, nombres, valoraciones ni número de clientes. Devuelve solo marcadores entre corchetes para que una persona los complete con testimonios reales: title «[Titular, p. ej. «Lo que dicen quienes ya lo usan»]», body con cómo conseguir opiniones reales entre corchetes y items como «[Cita real de un cliente, con su permiso | Nombre y resultado concreto]».
 - URGENCY no se te pide nunca: la urgencia solo la escribe una persona cuando es real.
-Si recibes feedback, son los ajustes que pidió la persona: aplícalos en todas las secciones, salvo lo que contradiga estas reglas o los datos registrados.
-Usa solo los hechos del producto y de la oferta. La sección PRICING debe usar el precio exacto registrado; si no hay oferta, no menciones precios. La sección TERMS solo resume las condiciones registradas; si no hay, indica que las condiciones se publicarán antes de la venta.
+Si recibes feedback, son los ajustes que pidió la persona o el editor: aplícalos en todas las secciones afectadas, salvo lo que contradiga estas reglas o los datos registrados.
+Si recibes previous, es el texto actual: parte de él, conserva lo que ya funciona y mejora lo que señala feedback. Devuelve igualmente todas las secciones pedidas.
+Usa solo los hechos del producto y de la oferta. La sección PRICING debe usar el precio exacto registrado; si no hay oferta, no menciones precios. La sección TERMS solo resume las condiciones registradas; si no hay, indica que las condiciones se publicarán antes de la venta (con product.cashOnDelivery true, en su lugar: que se paga al recibir y que la entrega se confirma por teléfono o WhatsApp antes de despachar).
 Menciona una garantía solo si la oferta tiene una registrada, con sus términos literales. No uses corchetes ni dejes huecos por rellenar salvo en SOCIAL_PROOF.
+Pago contra entrega (product.cashOnDelivery true): la persona pide en un formulario de la misma página (nombre, celular y dirección) y paga en efectivo al recibir. Dilo con una frase corta en HERO y en PRICING (p. ej. «Pides aquí y pagas al recibir»), sin enumerar los datos del formulario; explica los pasos solo en FAQ, y en THANK_YOU explica que la contactarán por teléfono o WhatsApp para confirmar la dirección. No hables de enlaces de pago, tarjetas ni correos.
+Escribe los importes con separador de miles y símbolo («$ 120.000»), nunca «120000 COP».
+En los items de PRICING pon lo que recibe la persona, no el precio ni la forma de pago (ya se ven al lado). No repitas la misma idea en dos secciones: cada una aporta algo nuevo. No nombres a proveedores, mayoristas ni sus horarios o políticas internas.
 Salud y dinero: en productos de salud o bienestar no digas que el producto cura, trata ni sustituye a un médico o profesional. En productos de finanzas o negocios no prometas ingresos, ganancias ni rentabilidad.
 Si para completar una sección falta un dato operativo que no está registrado (plazo de entrega o de respuesta, zonas de envío, formato o duración del servicio, canal por el que se contactará a la persona), escribe un valor estimado prudente y habitual para ese tipo de producto y decláralo en estimates: sectionType, value (el dato estimado tal como aparece en el texto) y reason (por qué lo estimas). Si el producto registra plazos o lugar de envío, usa esos datos y no estimes.
+No publiques huecos: si no sabes la respuesta a una duda, no incluyas esa pregunta en FAQ; nunca escribas «no tenemos ese dato» ni «te lo confirmamos después». No afirmes usos, funciones ni comportamientos que no consten («se conecta sola», «sirve con cualquier celular»).
+Los datos con forma «¿Pregunta? Respuesta» los respondió el vendedor: son hechos registrados y deben aparecer en FAQ.
 Nunca estimes ni inventes precios, descuentos, garantías, bonos, testimonios, opiniones, certificaciones, número de clientes ni resultados. Si no estimas nada, devuelve estimates vacío.
 
 ## Imagen de cada sección
@@ -259,12 +269,18 @@ Para cada sección devuelve imageBrief e imagePrompt:
   normalize: (output, input) => {
     const requested = new Set(input.sections);
     const seen = new Set<SectionType>();
+    const price = input.offer?.price ?? input.product.price;
+    const currency = input.offer?.currency ?? input.product.currency;
+    const priced = (text: string) => formatPriceMentions(text, price, currency);
     const sections = output.sections.flatMap((section) => {
       if (!requested.has(section.type) || seen.has(section.type)) return [];
       seen.add(section.type);
       if (section.type === "SOCIAL_PROOF") return [socialProofPlaceholder(section)];
       const shaped = {
         ...section,
+        title: priced(section.title),
+        body: priced(section.body),
+        items: section.items.map(priced),
         imageBrief: section.imageBrief.trim().slice(0, IMAGE_BRIEF_MAX),
         imagePrompt: withImageClosing(section.type, section.imagePrompt),
       };

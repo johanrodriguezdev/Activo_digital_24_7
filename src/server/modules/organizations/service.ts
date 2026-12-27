@@ -8,7 +8,7 @@ import { ForbiddenError, NotFoundError, parseInput, PolicyError, ValidationError
 import type { Decimal } from "@/lib/money";
 import { spentThisMonthCop } from "@/server/modules/approvals/requests";
 import { assertCan, type TenantContext } from "@/server/permissions";
-import { boolFromForm, optionalMoney } from "@/server/validation";
+import { boolFromForm, optionalMoney, optionalText } from "@/server/validation";
 import { getSoleOwnerMode, type SoleOwnerMode } from "./sole-owner";
 
 export function slugify(text: string) {
@@ -82,6 +82,9 @@ export const organizationSettingsSchema = z.object({
   // Una casilla sin marcar no se envía: ausente = false. (z.coerce.boolean convertiría "false" en true.)
   requireApprovalToPublish: boolFromForm,
   // Se enlaza en los formularios públicos de captación. Solo https y sin espacios.
+  // Contacto de la política básica que aloja la aplicación cuando no hay una propia.
+  privacyContactEmail: optionalText(320).refine((v) => v === null || z.email().safeParse(v).success, "Escribe un correo válido."),
+  privacyContactAddress: optionalText(300),
   privacyPolicyUrl: z.string().trim().max(2000).optional().nullable().transform((v) => (v ? v : null))
     .refine((v) => v === null || /^https:\/\/[^\s"'<>]+$/i.test(v), "Usa una URL https:// de tu política de privacidad."),
 });
@@ -123,6 +126,23 @@ export async function setPrivacyPolicyUrl(ctx: TenantContext, raw: unknown) {
     await tx.organization.update({ where: { id: ctx.organizationId }, data: { privacyPolicyUrl } });
     await audit(ctx, { action: "organization.updateSettings", entityType: "Organization", entityId: ctx.organizationId, riskLevel: 2, metadata: { before, after: { privacyPolicyUrl } } }, tx);
   });
+}
+
+/** Contacto de la política básica: lo escribe una persona, nunca se toma de su cuenta. */
+export async function setPrivacyContact(ctx: TenantContext, raw: unknown) {
+  assertCan(ctx, "settings:manage");
+  const data = parseInput(organizationSettingsSchema.pick({ privacyContactEmail: true, privacyContactAddress: true }), raw);
+  await db.$transaction(async (tx) => {
+    await tx.organization.update({ where: { id: ctx.organizationId }, data });
+    await audit(ctx, { action: "organization.updateSettings", entityType: "Organization", entityId: ctx.organizationId, riskLevel: 2, metadata: { after: { privacyContact: Boolean(data.privacyContactEmail) } } }, tx);
+  });
+}
+
+/** Lectura pública (sin sesión) del responsable de los datos, o null si no usa la política básica. */
+export async function getPublicPrivacyContact(slug: string) {
+  if (!/^[a-z0-9-]{1,100}$/.test(slug)) return null;
+  const org = await db.organization.findUnique({ where: { slug }, select: { name: true, privacyContactEmail: true, privacyContactAddress: true } });
+  return org?.privacyContactEmail ? { name: org.name, email: org.privacyContactEmail, address: org.privacyContactAddress } : null;
 }
 
 // --- Modo dueño único ---

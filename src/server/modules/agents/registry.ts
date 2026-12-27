@@ -1,6 +1,7 @@
 import { campaignAssistant } from "./definitions/marketing";
 import { copywriter, offerStrategist } from "./definitions/offers";
 import { offerComplements } from "./definitions/offer-complements";
+import { pageEditor } from "./definitions/page-editor";
 import { pageDesigner } from "./definitions/page-design";
 import { claimsReviewer } from "./definitions/claims-review";
 import { funnelPlanner } from "./definitions/funnel-plan";
@@ -34,6 +35,7 @@ export const AGENTS = {
   "product-scout": productScout,
   "launch-researcher": launchResearcher,
   "vsl-writer": vslWriter,
+  "page-editor": pageEditor,
   "command-coordinator": commandCoordinator,
 } as const;
 

@@ -4,7 +4,7 @@ import { FetchForm, FileField, SubmitButton, TextField } from "@/components/form
 import { ACCEPTED_IMAGE_TYPES, MAX_IMAGE_BYTES } from "@/lib/product-images";
 
 /** Subida de una imagen al Route Handler `/api/productos/[id]/imagenes` (arquitectura §1.2, diseño §4.10). */
-export function ImageUpload({ productId }: { productId: string }) {
+export function ImageUpload({ productId, workflowId }: { productId: string; workflowId?: string }) {
   return (
     <FetchForm
       endpoint={`/api/productos/${encodeURIComponent(productId)}/imagenes`}
@@ -18,6 +18,8 @@ export function ImageUpload({ productId }: { productId: string }) {
         429: "Has subido muchas imágenes en poco tiempo. Inténtalo más tarde.",
       }}
     >
+      {/* Desde un lanzamiento, la foto se coloca también en sus páginas en borrador. */}
+      {workflowId ? <input type="hidden" name="workflowId" value={workflowId} /> : null}
       <FileField
         name="file"
         label="Subir archivo"

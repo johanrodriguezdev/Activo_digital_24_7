@@ -195,7 +195,7 @@ describe("copywriter v8 (CA-14 a CA-17, CA-20)", () => {
   });
 
   it("versión 9 con el método PAS, el español neutro y las reglas de salud y finanzas", () => {
-    expect(copywriter.promptVersion).toBe(10);
+    expect(copywriter.promptVersion).toBe(13);
     for (const text of ["avatar", "agitation", "mechanism", "bigPromise", "por qué funciona cuando otras cosas fallan", "Español neutro latinoamericano", "celular", "un verbo de acción más el resultado", "cura", "ingresos", "no text, no letters, no logos, no watermark"]) {
       expect(copywriter.systemPrompt, text).toContain(text);
     }
@@ -286,7 +286,7 @@ describe("diseñador v7 y revisor v3 (CA-21, CA-23)", () => {
   type Design = { template: string; sections: { type: SectionType; enabled: boolean }[]; design: Record<string, string>; rationale: string };
 
   it("elige venta-pas para digital y físico, nunca activa prueba social ni urgencia", () => {
-    expect(designer.promptVersion).toBe(7);
+    expect(designer.promptVersion).toBe(8);
     expect(designer.systemPrompt).toContain("venta-pas");
     const pick = (type: "PHYSICAL" | "DIGITAL" | "SERVICE") => designer.mock({ product: product(type), offer }) as Design;
     expect(pick("DIGITAL").template).toBe("venta-pas");

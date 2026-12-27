@@ -3,7 +3,7 @@ import type { RunnerDeps } from "@/server/modules/agents/runner";
 import type { TenantContext } from "@/server/permissions";
 
 /** Pasos del lanzamiento. `review` es siempre de una persona. */
-export type StepKey = "research" | "copy" | "build" | "media" | "tech" | "review";
+export type StepKey = "research" | "copy" | "build" | "quality" | "media" | "tech" | "review";
 
 /** Datos fijados por la persona al pulsar «Empezar». */
 export interface LaunchInput {

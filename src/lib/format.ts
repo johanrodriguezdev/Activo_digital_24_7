@@ -89,3 +89,16 @@ export function formatLeadTime(min: number | null | undefined, max: number | nul
   if (hasMax) return `hasta ${max} ${max === 1 ? "día" : "días"}`;
   return "—";
 }
+
+/**
+ * Escribe con formato las menciones del precio registrado («110900 COP», «$110900» → «$ 110.900»). Solo toca
+ * ese importe exacto: cualquier otro número queda igual para que lo rechacen las reglas de precio.
+ */
+export function formatPriceMentions(text: string, price: string, currency: string): string {
+  const amount = toNumber(price);
+  if (!Number.isInteger(amount) || amount < 1000) return text;
+  const digits = String(amount);
+  const grouped = digits.replace(/\B(?=(\d{3})+(?!\d))/g, "[.,]");
+  const pattern = new RegExp(`(?:(?:US)?\\$\\s*)?(?<![\\d.,])(?:${digits}|${grouped})(?:[.,]00)?(?![\\d]|[.,]\\d)(?:\\s*${currency}\\b)?`, "g");
+  return text.replace(pattern, formatMoney(price, currency));
+}

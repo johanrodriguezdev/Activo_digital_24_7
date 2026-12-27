@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { formatPriceMentions } from "@/lib/format";
 import { CampaignChannel, ContentKind, ProductType } from "@/generated/prisma/enums";
 import { adKitOutputSchema, adRatioFor, HOOK_ANGLES, type AdFormat, type AdKit, type HookAngle } from "@/server/modules/campaigns/ad-kit";
 import { paletteClause, ratioPromptProblems, withRatioClosing } from "@/server/modules/sales-pages/image-prompts";
@@ -36,7 +37,7 @@ export const campaignAssistant = defineAgent({
     testNotes: z.string(),
     adKit: adKitOutputSchema.optional(),
   }),
-  promptVersion: 3,
+  promptVersion: 4,
   systemPrompt: `${BUSINESS_CONTEXT}
 
 ## Tu rol
@@ -99,19 +100,21 @@ No propongas inversión, presupuesto ni pujas, ni actives campañas. No incluyas
   // Correcciones de forma: sin adKit pedido, fuera el bloque (generateVariants no cambia); con adKit, la
   // proporción y el cierre que tocan al formato y sin guion fuera del video. No reordena ni inventa hooks.
   normalize: (output, input) => {
-    const { adKit, ...rest } = output;
+    const priced = (text: string) => formatPriceMentions(text, input.offer.price, input.offer.currency);
+    const { adKit, ...raw } = output;
+    const rest = { ...raw, variants: raw.variants.map((v) => ({ ...v, title: priced(v.title), body: priced(v.body) })) };
     if (!input.adKit || !adKit) return rest;
     const ratio = adRatioFor(adKit.format);
     return {
       ...rest,
       adKit: {
         format: adKit.format,
-        primaryText: adKit.primaryText.trim(),
-        headline: adKit.headline.trim(),
+        primaryText: priced(adKit.primaryText.trim()),
+        headline: priced(adKit.headline.trim()),
         callToAction: adKit.callToAction.trim(),
         hooks: adKit.hooks.map((h) => ({
           angle: h.angle,
-          hook: h.hook.trim(),
+          hook: priced(h.hook.trim()),
           videoOpening: adKit.format === "SHORT_VIDEO" ? h.videoOpening.trim() : "",
           imagePrompt: withRatioClosing(h.imagePrompt, ratio),
           imageRatio: ratio,

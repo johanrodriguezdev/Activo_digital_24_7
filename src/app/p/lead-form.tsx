@@ -21,7 +21,7 @@ export interface LeadFormProps {
 
 type Values = { firstName?: string; email?: string; phone?: string; consent?: boolean; marketing?: boolean };
 
-function Field({ name, label, state, children }: { name: string; label: string; state: LeadFormState; children: (props: { id: string; invalid: boolean; describedBy?: string }) => ReactNode }) {
+export function Field({ name, label, state, children }: { name: string; label: string; state: LeadFormState; children: (props: { id: string; invalid: boolean; describedBy?: string }) => ReactNode }) {
   const id = useId();
   const message = state?.status === "error" ? state.fieldErrors?.[name]?.[0] : undefined;
   return (

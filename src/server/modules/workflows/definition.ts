@@ -2,7 +2,7 @@ import type { StepKey } from "./types";
 
 /** Flujo «Lanzar un producto». Los pasos cuyas dependencias terminan a la vez se ejecutan en paralelo. */
 export const LAUNCH_WORKFLOW = "launch-product";
-export const LAUNCH_VERSION = 1;
+export const LAUNCH_VERSION = 2;
 /** Conversación que todavía no se ha convertido en un lanzamiento. */
 export const CHAT_WORKFLOW = "chat";
 
@@ -10,8 +10,9 @@ export const LAUNCH_STEPS: readonly { key: StepKey; dependsOn: readonly StepKey[
   { key: "research", dependsOn: [] },
   { key: "copy", dependsOn: ["research"] },
   { key: "build", dependsOn: ["research"] },
+  { key: "quality", dependsOn: ["build"] },
   { key: "media", dependsOn: ["copy", "build"] },
-  { key: "tech", dependsOn: ["build"] },
+  { key: "tech", dependsOn: ["quality"] },
   { key: "review", dependsOn: ["media", "tech"] },
 ];
 

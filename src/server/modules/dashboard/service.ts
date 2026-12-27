@@ -27,7 +27,7 @@ export async function onboardingSteps(ctx: TenantContext) {
   assertCan(ctx, "data:read");
   const org = { organizationId: ctx.organizationId };
   const [organization, products, approvedOffers, publishedPages, webContacts, realSales] = await Promise.all([
-    db.organization.findUnique({ where: { id: ctx.organizationId }, select: { privacyPolicyUrl: true } }),
+    db.organization.findUnique({ where: { id: ctx.organizationId }, select: { privacyPolicyUrl: true, privacyContactEmail: true } }),
     db.product.count({ where: org }),
     db.offer.count({ where: { ...org, currentVersionId: { not: null } } }),
     db.salesPage.count({ where: { ...org, status: "PUBLISHED" } }),
@@ -36,7 +36,7 @@ export async function onboardingSteps(ctx: TenantContext) {
     db.order.count({ where: { ...org, dataOrigin: "REAL", status: { in: ["CONFIRMED", "FULFILLED"] } } }),
   ]);
   return [
-    { key: "privacy", done: Boolean(organization?.privacyPolicyUrl), label: "Indica tu política de privacidad", detail: "Obligatoria para publicar formularios.", href: "/admin" },
+    { key: "privacy", done: Boolean(organization?.privacyPolicyUrl || organization?.privacyContactEmail), label: "Indica tu política de privacidad", detail: "Obligatoria para publicar formularios.", href: "/admin" },
     { key: "product", done: products > 0, label: "Registra un producto", detail: "Cuéntalo en el Centro de mando y los agentes lo crean.", href: "/dashboard/command-center" },
     { key: "offer", done: approvedOffers > 0, label: "Crea y aprueba una oferta", detail: "La preparan los agentes con tu precio.", href: "/dashboard/command-center" },
     { key: "publish", done: publishedPages > 0, label: "Lanza un embudo y publícalo", detail: "Los agentes lo construyen y tú lo apruebas.", href: "/dashboard/command-center" },
@@ -60,7 +60,7 @@ export async function workspaceOverview(ctx: TenantContext, now = new Date()) {
   assertCan(ctx, "data:read");
   const org = await db.organization.findUniqueOrThrow({
     where: { id: ctx.organizationId },
-    select: { name: true, currency: true, timezone: true, requireApprovalToPublish: true, privacyPolicyUrl: true, aiMonthlyBudgetUsd: true },
+    select: { name: true, currency: true, timezone: true, requireApprovalToPublish: true, privacyPolicyUrl: true, privacyContactEmail: true, aiMonthlyBudgetUsd: true },
   });
   const [members, user] = await Promise.all([
     db.membership.count({ where: { organizationId: ctx.organizationId } }),
@@ -82,7 +82,7 @@ export async function workspaceOverview(ctx: TenantContext, now = new Date()) {
       currency: org.currency,
       timezone: org.timezone,
       requireApprovalToPublish: org.requireApprovalToPublish,
-      hasPrivacyPolicy: Boolean(org.privacyPolicyUrl),
+      hasPrivacyPolicy: Boolean(org.privacyPolicyUrl || org.privacyContactEmail),
       aiMonthlyBudgetUsd: org.aiMonthlyBudgetUsd.toString(),
       members,
     },

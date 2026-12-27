@@ -6,7 +6,7 @@ import { findSensitiveClaims } from "../sensitive-claims";
 import { defineAgent } from "../types";
 import { allowedClaims, BUSINESS_CONTEXT, offerFactsSchema, productFactsSchema, type OfferFacts } from "./shared";
 
-const reviewSectionSchema = z.object({
+export const reviewSectionSchema = z.object({
   type: z.enum(SectionType),
   title: z.string().max(200).nullable(),
   body: z.string().max(5000).nullable(),

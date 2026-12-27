@@ -19,6 +19,8 @@ export const productDesignFactsSchema = productFactsSchema.extend({
   leadTimeMinDays: z.number().int().min(0).max(365).nullable().optional(),
   leadTimeMaxDays: z.number().int().min(0).max(365).nullable().optional(),
   shipsFromCountry: z.string().max(80).nullable().optional(),
+  /** Pago contra entrega: el pedido se hace en la propia página y se paga al recibirlo. */
+  cashOnDelivery: z.boolean().optional(),
 });
 
 /** Datos de una oferta aprobada por un humano. Garantía y bonos solo existen si se registraron. */

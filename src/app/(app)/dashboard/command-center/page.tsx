@@ -2,14 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import clsx from "clsx";
 import { AutoRefresh } from "@/components/auto-refresh";
-import { ActionForm, SubmitButton, TextField } from "@/components/form";
+import { ActionForm, CheckboxField, SubmitButton, TextField } from "@/components/form";
 import { Badge, Card, LinkButton, Notice, PageHeader, SimulatedBadge, StepList, type StepState, type Tone } from "@/components/ui";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatMoney } from "@/lib/format";
 import { label } from "@/lib/labels";
 import { commandCenterIndex, DEFAULT_BUDGET_USD, getCommandCenter, type CommandCenterView } from "@/server/modules/command-center/service";
 import { param } from "@/server/pages";
 import { can } from "@/server/permissions";
 import { requireTenant } from "@/server/tenancy";
+import { ImageUpload } from "../../productos/[id]/image-upload";
 import { cancelLaunchAction, retryLaunchAction, setAutopilotAction, startLaunchAction } from "./actions";
 import { RequestBox } from "./request-box";
 import { ResultPreview } from "./result";
@@ -41,24 +42,37 @@ function Messages({ view }: { view: CommandCenterView }) {
   );
 }
 
+/** «120000» → «120.000», como lo escribe la persona. Con decimales se deja igual. */
+const groupThousands = (price: string) => (Number.isInteger(Number(price)) ? String(Number(price)).replace(/\B(?=(\d{3})+$)/g, ".") : price);
+
+function PhotoCard({ productId, workflowId }: { productId: string; workflowId: string }) {
+  return (
+    <Card title="Falta la foto del producto" description="Súbela aquí y se coloca sola en la página de venta. Es lo que más ayuda a vender.">
+      <ImageUpload productId={productId} workflowId={workflowId} />
+    </Card>
+  );
+}
+
 function PlanCard({ view }: { view: CommandCenterView }) {
   const proposal = view.proposal!;
+  const changed = proposal.currentPrice && proposal.price && Number(proposal.currentPrice) !== Number(proposal.price);
+  const priceHint = changed ? `Hoy está a ${formatMoney(proposal.currentPrice!, proposal.currency)}. Al empezar se cambia.` : proposal.price ? undefined : "Lo decides tú: la IA no pone precios.";
   return (
     <Card title="Plan del lanzamiento" description="Investigación, oferta, páginas de venta, guion de video, anuncios y mensajes de seguimiento.">
       <ActionForm action={startLaunchAction.bind(null, view.id)} className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {proposal.productId ? (
           <>
             <input type="hidden" name="name" value={proposal.name} />
-            <input type="hidden" name="price" value={proposal.price ?? ""} />
-            <p className="text-sm/6 text-slate-700 sm:col-span-2"><strong className="font-medium text-slate-900">{proposal.name}</strong> · {proposal.price} {proposal.currency}</p>
+            <p className="text-sm/6 font-medium text-slate-900 sm:col-span-2">{proposal.name}</p>
           </>
         ) : (
-          <>
-            <TextField name="name" label="Producto" defaultValue={proposal.name} maxLength={160} required />
-            <TextField name="price" label={`Precio de venta (${proposal.currency})`} defaultValue={proposal.price} inputMode="decimal" hint={proposal.price ? undefined : "Lo decides tú: la IA no pone precios."} required />
-          </>
+          <div className="sm:col-span-2"><TextField name="name" label="Producto" defaultValue={proposal.name} maxLength={160} required /></div>
         )}
+        <TextField name="price" label={`Precio de venta (${proposal.currency})`} defaultValue={proposal.price ? groupThousands(proposal.price) : null} inputMode="decimal" hint={priceHint} required />
         <TextField name="budgetUsd" label="Tope de gasto en IA (USD)" defaultValue={DEFAULT_BUDGET_USD} inputMode="decimal" hint="Si se alcanza, los agentes se detienen y te avisan." required />
+        {proposal.type === "PHYSICAL" ? (
+          <div className="sm:col-span-2"><CheckboxField name="cashOnDelivery" label="Vender con pago contra entrega" defaultChecked={proposal.cashOnDelivery} hint="La página toma el pedido y el cliente paga al recibir. No necesitas enlace de pago." /></div>
+        ) : null}
         <div className="flex flex-col gap-3 sm:col-span-2 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-xs/5 text-pretty text-slate-500">Al empezar apruebas la oferta a este precio. Publicar lo decides al final.</p>
           <SubmitButton pendingText="Empezando…">Empezar</SubmitButton>
@@ -101,6 +115,7 @@ export default async function CommandCenterPage({ searchParams }: { searchParams
             </Card>
           ) : <Notice tone="blue">Tu rol solo permite ver. Pide a una persona administradora que lance el trabajo.</Notice>}
           {open && view.proposal && canAct ? <PlanCard view={view} /> : null}
+          {view?.needsPhoto && view.productId && can(tenant, "data:write") ? <PhotoCard productId={view.productId} workflowId={view.id} /> : null}
           {view?.result ? <ResultPreview view={view} result={view.result} canAct={canAct} /> : null}
         </div>
 
